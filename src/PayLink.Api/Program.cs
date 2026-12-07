@@ -1,19 +1,39 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Options;
 using PayLink.Api.Data;
+using PayLink.Api.Modules.Billers;
+using PayLink.Api.Modules.Billers.Gateways;
+using PayLink.Api.Modules.Wallet;
 using System;
 
 var builder = WebApplication.CreateBuilder(args);
 
 
-//add configuration for database connection string
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 // Add services to the container.
-
 builder.Services.AddControllers();
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddSingleton<IBillerGateway, ElectroCoGateway>();
+builder.Services.AddSingleton<IBillerGateway, AquaCoGateway>();
+builder.Services.AddSingleton<IBillerGateway, TopUpNetGateway>();
+builder.Services.AddSingleton<IBillerGateway, NetCoGateway>();
+builder.Services.AddSingleton<IBillerGatewayFactory, BillerGatewayFactory>();
+builder.Services.AddScoped<WalletService>();
+
+//Configure Entity Framework Core with SQL Server
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString)
+       .EnableSensitiveDataLogging()
+       .LogTo(Console.WriteLine, LogLevel.Information))
+;
+
+void connectionString(SqlServerDbContextOptionsBuilder builder)
+{
+    throw new NotImplementedException();
+}
 
 var app = builder.Build();
 
