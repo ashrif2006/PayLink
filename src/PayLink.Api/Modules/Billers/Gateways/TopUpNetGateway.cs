@@ -2,7 +2,7 @@
 
 public class TopUpNetGateway : IBillerGateway
 {
-    public string BillerId => "topupnet";
+    public string BillerId => BillerCodes.TopUpNet;
 
     public Task<BillInquiry> InquiryAsync(string accountNumber, CancellationToken ct = default)
     {
