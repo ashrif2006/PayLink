@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
+using PayLink.Api.Modules.Users;
 
 namespace PayLink.Api.Modules.Wallet;
 
@@ -27,20 +28,33 @@ public class WalletsController : ControllerBase
     public async Task<ActionResult<WalletBalanceDto>> GetBalance(CancellationToken ct)
     {
         if (!TryGetUserId(out var userId)) return Unauthorized();
-        return Ok(await _walletService.GetBalanceAsync(userId, ct));
+        return await RunAsync(() => _walletService.GetBalanceAsync(userId, ct));
     }
 
     [HttpGet("ledger")]
     public async Task<ActionResult<IReadOnlyList<LedgerEntryDto>>> GetLedger(CancellationToken ct)
     {
         if (!TryGetUserId(out var userId)) return Unauthorized();
-        return Ok(await _walletService.GetLedgerAsync(userId, ct));
+        return await RunAsync(() => _walletService.GetLedgerAsync(userId, ct));
     }
 
     [HttpPost("top-up")]
     public async Task<ActionResult<WalletBalanceDto>> TopUp(TopUpRequest request, CancellationToken ct)
     {
         if (!TryGetUserId(out var userId)) return Unauthorized();
-        return Ok(await _walletService.TopUpAsync(userId, request.Amount, ct));
+        return await RunAsync(() => _walletService.TopUpAsync(userId, request.Amount, ct));
+    }
+
+    // PL-10: an unknown user is 404, not a 500 from the Wallets -> Users foreign key.
+    private async Task<ActionResult<T>> RunAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return Ok(await action());
+        }
+        catch (UserNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
     }
 }

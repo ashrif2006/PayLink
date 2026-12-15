@@ -9,6 +9,9 @@ public class Wallet
     public string Currency { get; private set; } = "EGP";
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
+    // SQL Server rowversion: makes hold/capture safe when two payments hit the same wallet at once.
+    public byte[] RowVersion { get; private set; } = Array.Empty<byte>();
+
     public IReadOnlyList<LedgerEntry> Entries => _entries;
 
     private Wallet() { } // EF Core

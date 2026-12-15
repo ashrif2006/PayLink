@@ -3,6 +3,7 @@
 // Boundaries: amount <= 0 (rejected), amount = 0.01 (min valid), exact available/held balance vs +0.01 over balance
 using Microsoft.EntityFrameworkCore;
 using PayLink.Api.Data;
+using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Wallet;
 using Xunit;
 
@@ -18,12 +19,20 @@ public class WalletRuleTests
         return new AppDbContext(options);
     }
 
+    private static async Task<Guid> SeedUserAsync(AppDbContext db)
+    {
+        var user = new User("Test Customer", UserRole.Customer);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
     [Fact] // PL-01: Top-up increases available balance by exact amount
     public async Task Top_up_increases_available_balance_by_exact_amount()
     {
         await using var db = CreateDbContext();
-        var service = new WalletService(db);
-        var userId = Guid.NewGuid();
+        var service = new WalletService(db, new UserService(db));
+        var userId = await SeedUserAsync(db);
 
         var result = await service.TopUpAsync(userId, 250.00m);
 
@@ -35,8 +44,8 @@ public class WalletRuleTests
     public async Task Top_up_at_minimum_positive_boundary_adds_point_zero_one()
     {
         await using var db = CreateDbContext();
-        var service = new WalletService(db);
-        var userId = Guid.NewGuid();
+        var service = new WalletService(db, new UserService(db));
+        var userId = await SeedUserAsync(db);
 
         var result = await service.TopUpAsync(userId, 0.01m);
 
@@ -47,8 +56,8 @@ public class WalletRuleTests
     public async Task Same_user_gets_a_single_wallet_across_calls()
     {
         await using var db = CreateDbContext();
-        var service = new WalletService(db);
-        var userId = Guid.NewGuid();
+        var service = new WalletService(db, new UserService(db));
+        var userId = await SeedUserAsync(db);
 
         var first = await service.GetBalanceAsync(userId);
         var second = await service.GetBalanceAsync(userId);

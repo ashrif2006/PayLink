@@ -2,7 +2,7 @@
 
 public class AquaCoGateway : IBillerGateway
 {
-    public string BillerId => "aquaco";
+    public string BillerId => BillerCodes.AquaCo;
 
     public Task<BillInquiry> InquiryAsync(string accountNumber, CancellationToken ct = default)
     {

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using PayLink.Api.Data;
+using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Wallet;
 using Xunit;
 
@@ -40,7 +41,7 @@ public class ValidationRuleTests
     {
         var amount = (decimal)rawAmount;
         await using var db = CreateDbContext();
-        var service = new WalletService(db);
+        var service = new WalletService(db, new UserService(db));
         var userId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.TopUpAsync(userId, amount)); // PL-04
@@ -51,7 +52,7 @@ public class ValidationRuleTests
     public async Task Missing_user_id_header_returns_unauthorized()
     {
         await using var db = CreateDbContext();
-        var service = new WalletService(db);
+        var service = new WalletService(db, new UserService(db));
         var env = new FakeWebHostEnvironment { EnvironmentName = "Development" };
         var controller = new WalletsController(service, env)
         {
@@ -61,5 +62,25 @@ public class ValidationRuleTests
         var response = await controller.GetBalance(CancellationToken.None);
 
         Assert.IsType<UnauthorizedResult>(response.Result); // PL-10
+    }
+
+    [Fact] // PL-10: An unknown user is 404 NotFound, not a 500 from the Wallets -> Users foreign key
+    public async Task Unknown_user_returns_not_found()
+    {
+        await using var db = CreateDbContext();
+        var service = new WalletService(db, new UserService(db));
+        var env = new FakeWebHostEnvironment { EnvironmentName = "Development" };
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers["X-User-Id"] = Guid.NewGuid().ToString();
+
+        var controller = new WalletsController(service, env)
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext }
+        };
+
+        var response = await controller.GetBalance(CancellationToken.None);
+
+        Assert.IsType<NotFoundObjectResult>(response.Result); // PL-10
     }
 }

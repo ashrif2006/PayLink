@@ -2,7 +2,7 @@
 
 public class ElectroCoGateway : IBillerGateway
 {
-    public string BillerId => "electroco";
+    public string BillerId => BillerCodes.ElectroCo;
 
     public Task<BillInquiry> InquiryAsync(string accountNumber, CancellationToken ct = default)
     {
