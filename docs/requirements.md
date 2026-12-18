@@ -202,7 +202,8 @@ As the system, I must hold customer funds before calling the biller and release 
   - Funds are moved from `available_balance` to `held_balance`.
   - The payment transitions to `FundsHeld`.
   - If the biller refuses the payment, the payment transitions to `Failed`.
-  - The held funds are released back to `available_balance` through a compensating ledger entry, and the release is recorded as `Refunded`.
+  - The held funds are released back to `available_balance` through a compensating ledger entry, and the payment remains `Failed`; releasing a hold is not a refund.
+  - `Refunded` is reserved for a separate, genuine refund workflow.
 
 ### US-13 (FR-13) – Safe Handling of Biller Timeouts
 **Priority:** Must

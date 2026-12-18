@@ -457,6 +457,7 @@ public sealed class PaymentService : IPaymentService
             .AsNoTracking()
             .Where(e => e.PaymentId == payment.Id)
             .OrderBy(e => e.CreatedAt)
+            .ThenBy(e => e.FromStatus)
             .Select(e => new PaymentEventResponse(
                 e.FromStatus,
                 e.ToStatus,

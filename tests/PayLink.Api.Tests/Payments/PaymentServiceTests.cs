@@ -60,6 +60,52 @@ public sealed class PaymentServiceTests
     }
 
     [Fact]
+    public async Task GetAsync_OrdersSameTimestampEventsByTheirStateChain()
+    {
+        await using var harness = await CreateHarnessAsync();
+        var balance = await harness.Wallet.GetBalanceAsync(harness.UserId);
+        var payment = new Payment(
+            harness.UserId,
+            balance.WalletId,
+            BillerServiceId,
+            "same-timestamp-key",
+            "request-hash",
+            50m,
+            2m);
+        payment.ChangeStatus(PaymentStatus.FundsHeld);
+        payment.ChangeStatus(PaymentStatus.SentToBiller);
+        payment.ChangeStatus(PaymentStatus.Completed);
+        harness.Db.Payments.Add(payment);
+
+        var timestamp = DateTime.UtcNow;
+        var eventsInReverseOrder = new[]
+        {
+            new PaymentEvent(payment.Id, PaymentStatus.SentToBiller, PaymentStatus.Completed),
+            new PaymentEvent(payment.Id, PaymentStatus.FundsHeld, PaymentStatus.SentToBiller),
+            new PaymentEvent(payment.Id, PaymentStatus.Initiated, PaymentStatus.FundsHeld),
+            new PaymentEvent(payment.Id, null, PaymentStatus.Initiated)
+        };
+        foreach (var paymentEvent in eventsInReverseOrder)
+        {
+            harness.Db.PaymentEvents.Add(paymentEvent);
+            harness.Db.Entry(paymentEvent).Property(e => e.CreatedAt).CurrentValue = timestamp;
+        }
+        await harness.Db.SaveChangesAsync();
+
+        var result = await harness.Service.GetAsync(harness.UserId, payment.Id);
+
+        Assert.Equal(
+            new[]
+            {
+                PaymentStatus.Initiated,
+                PaymentStatus.FundsHeld,
+                PaymentStatus.SentToBiller,
+                PaymentStatus.Completed
+            },
+            result.Events.Select(e => e.ToStatus));
+    }
+
+    [Fact]
     public async Task ProcessAsync_InsufficientBalanceRejectsWithoutCallingBiller()
     {
         await using var harness = await CreateHarnessAsync(initialBalance: 10m);
