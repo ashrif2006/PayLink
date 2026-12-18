@@ -41,6 +41,20 @@ public class Wallet
     public LedgerEntry Deposit(decimal amount, string? reference = null)
         => Add(LedgerEntryType.Deposit, amount, reference, null);
 
+    public LedgerEntry CreditCommission(
+    decimal amount, Guid paymentId)
+{
+    if (paymentId == Guid.Empty)
+        throw new ArgumentException(
+            "Payment is required.", nameof(paymentId));
+
+    return Add(
+        LedgerEntryType.Commission,
+        amount,
+        "agent-commission",
+        paymentId);
+}
+
     public LedgerEntry Hold(decimal amount, string? reference = null, Guid? paymentId = null)
     {
         if (Available() < amount)

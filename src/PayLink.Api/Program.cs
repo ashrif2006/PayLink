@@ -4,6 +4,7 @@ using PayLink.Api.Modules.Billers;
 using PayLink.Api.Modules.Billers.Gateways;
 using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Wallet;
+using PayLink.Api.Modules.Fees;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +25,14 @@ builder.Services.AddSingleton<IBillerGateway, AquaCoGateway>();
 builder.Services.AddSingleton<IBillerGateway, TopUpNetGateway>();
 builder.Services.AddSingleton<IBillerGateway, NetCoGateway>();
 builder.Services.AddSingleton<IBillerGatewayFactory, BillerGatewayFactory>();
+// Fees and Commissions module
+builder.Services.AddScoped<IFeeStrategy, FixedFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, PercentageFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, TieredFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, PromotionalFeeStrategy>();
+
+builder.Services.AddScoped<IFeeCalculator, FeeCalculator>();
+builder.Services.AddScoped<ICommissionService, CommissionService>();
 
 // Configure Entity Framework Core with SQL Server
 builder.Services.AddDbContext<AppDbContext>(options =>

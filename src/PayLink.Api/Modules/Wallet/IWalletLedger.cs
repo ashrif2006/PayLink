@@ -25,4 +25,6 @@ public interface IWalletLedger
 
     /// <summary>Turns a hold into a real debit (payment completed).</summary>
     Task<LedgerMovement> CaptureAsync(Guid userId, decimal amount, Guid paymentId, string? reference = null, CancellationToken ct = default);
+
+    Task<LedgerMovement> CreditCommissionAsync(Guid userId,decimal amount,Guid paymentId,CancellationToken ct = default);
 }
