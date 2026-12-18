@@ -14,12 +14,17 @@ public class ReconciliationReportConfiguration : IEntityTypeConfiguration<Reconc
         b.Property(x => x.Discrepancies).HasColumnType("nvarchar(max)").IsRequired();
         b.Property(x => x.CreatedAt).IsRequired();
 
-        // One report per biller per day: re-running reconciliation must not duplicate it.
-        b.HasIndex(x => new { x.BillerId, x.SettlementDate }).IsUnique();
+        b.HasIndex(x => new { x.BillerId, x.SettlementDate })
+         .IsUnique()
+         .HasFilter("[BillerId] IS NOT NULL");
+        b.HasIndex(x => x.SettlementDate)
+         .IsUnique()
+         .HasFilter("[BillerId] IS NULL");
 
         b.HasOne<Biller>()
          .WithMany()
          .HasForeignKey(x => x.BillerId)
+         .IsRequired(false)
          .OnDelete(DeleteBehavior.Restrict);
     }
 }

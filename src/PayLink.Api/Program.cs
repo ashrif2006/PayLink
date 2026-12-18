@@ -7,6 +7,9 @@ using PayLink.Api.Modules.Wallet;
 using PayLink.Api.Modules.Fees;
 using PayLink.Api.Modules.Fraud;
 using PayLink.Api.Modules.Payments;
+using PayLink.Api.Modules.Notifications;
+using PayLink.Api.Modules.Audit;
+using PayLink.Api.Modules.Reconciliation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,6 +46,24 @@ builder.Services.AddScoped<IFraudChecker, FraudChecker>();
 
 // Payment Processing module
 builder.Services.AddScoped<IPaymentService, PaymentService>();
+
+// Notifications module: durable payment-transition observation and asynchronous delivery.
+builder.Services.AddSingleton<INotificationSender, SimulatedSmsNotificationSender>();
+builder.Services.AddSingleton<INotificationSender, SimulatedPushNotificationSender>();
+builder.Services.AddScoped<PaymentCompletedEventHandler>();
+builder.Services.AddScoped<PaymentFailedEventHandler>();
+builder.Services.AddScoped<PaymentEventPollingService>();
+builder.Services.AddScoped<NotificationDeliveryService>();
+builder.Services.AddHostedService<PaymentEventObserver>();
+builder.Services.AddHostedService<NotificationDeliveryWorker>();
+
+// Audit and reconciliation consume persisted financial records independently of payments.
+builder.Services.AddScoped<AuditLogWriter>();
+builder.Services.AddScoped<IAuditLogWriter>(sp => sp.GetRequiredService<AuditLogWriter>());
+builder.Services.AddScoped<AuditEventPollingService>();
+builder.Services.AddHostedService<AuditEventObserver>();
+builder.Services.AddScoped<ReconciliationService>();
+builder.Services.AddHostedService<DailyReconciliationWorker>();
 
 // Configure Entity Framework Core with SQL Server
 builder.Services.AddDbContext<AppDbContext>(options =>
