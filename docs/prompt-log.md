@@ -163,4 +163,189 @@ All decisions remain subject to team review and approval.
 - docs/adr/003-data-ownership.md
 
 
+## Entry 6 — Fee Calculation Strategy
 
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Assist with implementing configurable fee calculation rules using the Strategy Pattern while maintaining the existing PayLink architecture.
+
+AI Answer Summary
+
+The AI provided implementation guidance and code suggestions for fixed, percentage-based, tiered, and promotional fee strategies.
+
+Verdict: Accepted.
+
+Why
+
+* Matches the proposed Phase 1 design.
+* Separates fee calculation algorithms.
+* Supports configurable business rules and independent testing.
+* Uses decimal for monetary calculations.
+
+Output
+
+* src/PayLink.Api/Modules/Fees/
+* tests/PayLink.Api.Tests/Fees/
+
+## Entry 7 — Agent Commission Processing
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Assist with implementing agent commission processing using the existing wallet ledger and database structure.
+
+AI Answer Summary
+
+The AI suggested calculating commission from the payment fee, crediting the agent’s wallet through IWalletLedger, and checking for existing commission records.
+
+Verdict: Accepted with limitations.
+
+Why
+
+* Reuses the existing wallet interface.
+* Applies the configured commission rate.
+* Credits commission only for completed payments.
+* Prevents repeated sequential commission crediting.
+
+Concurrent commission processing requires further verification.
+
+Output
+
+* ICommissionService.cs
+* CommissionService.cs
+* CommissionServiceTests.cs
+
+## Entry 8 — Fraud Prevention Rules
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Assist with implementing fraud prevention checks using the Chain of Responsibility Pattern and configurable business rules.
+
+AI Answer Summary
+
+The AI suggested independent handlers for blocked accounts, daily payment limits, and payment velocity.
+
+Verdict: Accepted.
+
+Why
+
+* Matches the proposed architectural design.
+* Separates individual fraud prevention rules.
+* Supports early rejection.
+* Allows configuration through appsettings.json.
+
+Output
+
+* src/PayLink.Api/Modules/Fraud/
+
+## Entry 9 — Fraud Unit Test Organization
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Organize fraud unit tests consistently with the existing Fees module tests.
+
+AI Answer Summary
+
+The initial suggestion combined fraud tests into a single test class.
+
+Verdict: Fixed.
+
+Why
+
+The combined structure was replaced with separate test classes for each fraud handler and the overall validation chain to improve organization and maintainability.
+
+Output
+
+* BlockedAccountCheckTests.cs
+* DailyLimitCheckTests.cs
+* VelocityCheckTests.cs
+* FraudCheckerTests.cs
+
+## Entry 10 — Internet Fee Database Migration
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Correct the internet tiered fee threshold without modifying previously applied database migrations.
+
+AI Answer Summary
+
+The AI recommended updating the fee rule configuration and generating a new Entity Framework Core migration.
+
+Verdict: Accepted.
+
+Why
+
+* Preserves existing migration history.
+* Corrects the threshold from 500 EGP to 200 EGP.
+* Updates the existing fee rule without deleting database records.
+
+Commands
+
+dotnet ef migrations add UpdateInternetFeeThreshold --project src/PayLink.Api
+dotnet ef database update --project src/PayLink.Api -- --environment Development
+
+Result
+
+The migration was reviewed and successfully applied to SQL Server.
+
+## Entry 11 — Commission Integration Testing
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Verify commission processing against SQL Server instead of relying only on an in-memory database.
+
+AI Answer Summary
+
+The AI suggested an integration test using a temporary SQL Server database to verify commission records, wallet ledger entries, and duplicate credit prevention.
+
+Verdict: Fixed.
+
+Why
+
+The initial test required a configured SQL Server connection and would fail in environments without that configuration. It was adjusted to follow the existing project’s conditional integration testing approach.
+
+Without a configured connection, the test returns without executing SQL assertions.
+
+Output
+
+* CommissionIntegrationTests.cs
+
+Entry 12 — Final Test Execution
+
+AI Tool: ChatGPT
+
+Prompt (summary)
+
+Run the project tests and verify the results after implementing Fees, Commission, Fraud, and the database migration.
+
+AI Answer Summary
+
+The AI recommended running the existing xUnit test project using the .NET CLI.
+
+Verdict: Accepted.
+
+Command
+
+dotnet test tests/PayLink.Api.Tests/PayLink.Api.Tests.csproj
+
+Observed Results
+
+* Total: 68
+* Passed: 68
+* Failed: 0
+* Skipped: 0
+
+The SQL Server connection was configured during this local test execution.
+
+These results confirm successful execution of the implemented test cases but do not establish complete code coverage or full system integration.

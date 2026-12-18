@@ -267,3 +267,77 @@ Proposed for team review.
 The component names and implementation structures in this document are proposed designs. They do not represent completed implementations.
 
 The existing domain class diagram already provides a foundation for several selected patterns. Further implementation and testing will be completed during Phase 2.
+
+10. Phase 2 – Implementation Updates
+
+10.1 Strategy Pattern – Fees and Commissions
+
+Status: Implemented and tested.
+
+The Strategy Pattern was implemented according to the proposed Phase 1 design.
+
+Implemented Components:
+
+* IFeeStrategy
+* FixedFeeStrategy
+* PercentageFeeStrategy
+* TieredFeeStrategy
+* PromotionalFeeStrategy
+* IFeeCalculator
+* FeeCalculator
+
+The FeeCalculator selects the appropriate strategy based on the configured fee rule and applicable promotions. Monetary calculations use the C# decimal type.
+
+The internet tiered fee threshold was corrected from 500 EGP to 200 EGP through the UpdateInternetFeeThreshold database migration.
+
+Agent commission processing was implemented using ICommissionService and CommissionService. The service credits 40% of the payment fee to the agent’s wallet for completed payments and prevents repeated sequential commission crediting for the same payment.
+
+10.2 Chain of Responsibility – Fraud Checks
+
+Status: Implemented and tested.
+
+Implemented Components:
+
+* IFraudChecker
+* IFraudCheckHandler
+* BlockedAccountCheck
+* DailyLimitCheck
+* VelocityCheck
+* FraudChecker
+
+The FraudChecker executes the handlers sequentially and returns immediately when a handler rejects a payment request.
+
+Changes from the Phase 1 Design:
+
+* DailyLimitHandler was renamed to DailyLimitCheck.
+* VelocityCheckHandler was renamed to VelocityCheck.
+* FraudService was implemented as FraudChecker.
+* BlockedAccountCheck was added to handle blocked accounts.
+
+Configured Business Rules:
+
+* Basic account daily limit: 5,000 EGP.
+* Verified account daily limit: 30,000 EGP.
+* Maximum of five payments within 60 seconds.
+* Temporary account blocking for 10 minutes when the velocity limit is exceeded.
+
+The fraud rules are configurable through appsettings.json.
+
+10.3 Testing Results
+
+Test Category	Passed
+Existing project tests	21
+Fees and Commission unit tests	34
+Fraud unit tests	12
+Commission SQL Server integration test	1
+Total	68
+
+All 68 tests passed during local execution with SQL Server configured.
+
+10.4 Current Limitations
+
+* PaymentService integration requires coordination with the Payments module.
+* Concurrent fraud requests and concurrent commission crediting require further verification.
+* SQL Server integration testing requires the PAYLINK_TEST_CONNECTION environment variable.
+* Some cross-module data access uses the shared AppDbContext and requires further review against the logical data ownership architecture.
+* The reported test results do not establish full code coverage or complete TDD compliance.

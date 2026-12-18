@@ -50,7 +50,8 @@ public class FeeRuleConfiguration : IEntityTypeConfiguration<FeeRule>
                 Id = Guid.Parse("30000000-0000-0000-0000-000000000004"),
                 BillerServiceId = Guid.Parse("20000000-0000-0000-0000-000000000004"),
                 RuleType = "Tiered",
-                Config = "{\"tiers\":[{\"upTo\":500,\"fee\":2.00},{\"upTo\":null,\"fee\":4.00}]}"
+                Config = "{\"tiers\":[{\"upTo\":200,\"fee\":2.00},{\"upTo\":null,\"fee\":4.00}]}"
             });
     }
 }
+ 

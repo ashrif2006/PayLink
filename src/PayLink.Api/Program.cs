@@ -4,6 +4,8 @@ using PayLink.Api.Modules.Billers;
 using PayLink.Api.Modules.Billers.Gateways;
 using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Wallet;
+using PayLink.Api.Modules.Fees;
+using PayLink.Api.Modules.Fraud;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +26,19 @@ builder.Services.AddSingleton<IBillerGateway, AquaCoGateway>();
 builder.Services.AddSingleton<IBillerGateway, TopUpNetGateway>();
 builder.Services.AddSingleton<IBillerGateway, NetCoGateway>();
 builder.Services.AddSingleton<IBillerGatewayFactory, BillerGatewayFactory>();
+// Fees and Commissions module
+builder.Services.AddScoped<IFeeStrategy, FixedFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, PercentageFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, TieredFeeStrategy>();
+builder.Services.AddScoped<IFeeStrategy, PromotionalFeeStrategy>();
+
+builder.Services.AddScoped<IFeeCalculator, FeeCalculator>();
+builder.Services.AddScoped<ICommissionService, CommissionService>();
+builder.Services.AddScoped<IFraudCheckHandler, BlockedAccountCheck>();
+builder.Services.AddScoped<IFraudCheckHandler, DailyLimitCheck>();
+builder.Services.AddScoped<IFraudCheckHandler, VelocityCheck>();
+
+builder.Services.AddScoped<IFraudChecker, FraudChecker>();
 
 // Configure Entity Framework Core with SQL Server
 builder.Services.AddDbContext<AppDbContext>(options =>
