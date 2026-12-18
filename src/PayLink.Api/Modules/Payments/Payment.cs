@@ -77,17 +77,17 @@ public class Payment
     }
 
     /// <summary>
-    /// Moves the payment to another state. The allowed transitions live in the state classes
-    /// (docs/design/payment-state.mmd); this method only records the result and the reason.
+    /// Moves the payment only when the lifecycle permits the transition.
     /// </summary>
     public void ChangeStatus(PaymentStatus next, string? reason = null)
     {
         if (next == Status)
             throw new InvalidOperationException("The payment is already in that state.");
 
+        PaymentStateMachine.EnsureCanTransition(Status, next);
         Status = next;
 
-        if (next == PaymentStatus.Rejected)
+        if (next is PaymentStatus.Rejected or PaymentStatus.Failed)
             RejectReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
     }
 

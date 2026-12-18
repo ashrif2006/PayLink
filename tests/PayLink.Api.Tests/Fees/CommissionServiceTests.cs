@@ -61,7 +61,7 @@ public class CommissionServiceTests
             (decimal)fee,
             agent.Id);
 
-        payment.ChangeStatus(PaymentStatus.Completed);
+        SetStatus(payment, PaymentStatus.Completed);
 
         var service = CreateService(db);
 
@@ -99,7 +99,7 @@ public class CommissionServiceTests
             hasAgent ? Guid.NewGuid() : null);
 
         if (status != PaymentStatus.Initiated)
-            payment.ChangeStatus(status);
+            SetStatus(payment, status);
 
         var service = CreateService(db);
 
@@ -128,7 +128,7 @@ public class CommissionServiceTests
             5m,
             agent.Id);
 
-        payment.ChangeStatus(PaymentStatus.Completed);
+        SetStatus(payment, PaymentStatus.Completed);
 
         var service = CreateService(db);
 
@@ -141,5 +141,28 @@ public class CommissionServiceTests
         var balance = await wallet.GetBalanceAsync(agent.Id);
 
         Assert.Equal(2m, balance.Available);
+    }
+
+    private static void SetStatus(Payment payment, PaymentStatus status)
+    {
+        if (status == PaymentStatus.Rejected)
+        {
+            payment.ChangeStatus(status);
+            return;
+        }
+
+        payment.ChangeStatus(PaymentStatus.FundsHeld);
+        if (status == PaymentStatus.FundsHeld)
+            return;
+
+        payment.ChangeStatus(PaymentStatus.SentToBiller);
+        if (status is PaymentStatus.SentToBiller or PaymentStatus.Unknown)
+        {
+            if (status == PaymentStatus.Unknown)
+                payment.ChangeStatus(status);
+            return;
+        }
+
+        payment.ChangeStatus(status);
     }
 }

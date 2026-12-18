@@ -64,6 +64,8 @@ public class CommissionIntegrationTests
                 5m,
                 agent.Id);
 
+            payment.ChangeStatus(PaymentStatus.FundsHeld);
+            payment.ChangeStatus(PaymentStatus.SentToBiller);
             payment.ChangeStatus(PaymentStatus.Completed);
 
             db.Payments.Add(payment);
