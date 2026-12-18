@@ -36,17 +36,30 @@ namespace PayLink.Api.Data.Migrations
                     b.Property<Guid?>("ActorId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ContextInformation")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TargetId");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasColumnName("TargetType");
 
                     b.Property<string>("Reason")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<Guid?>("TargetId")
+                    b.Property<Guid?>("SourceRecordId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("TargetType")
+                    b.Property<string>("SourceType")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
@@ -54,7 +67,11 @@ namespace PayLink.Api.Data.Migrations
 
                     b.HasIndex("ActorId", "CreatedAt");
 
-                    b.HasIndex("TargetType", "TargetId");
+                    b.HasIndex("EntityType", "EntityId");
+
+                    b.HasIndex("SourceType", "SourceRecordId")
+                        .IsUnique()
+                        .HasFilter("[SourceRecordId] IS NOT NULL");
 
                     b.ToTable("AuditLogs", (string)null);
                 });
@@ -317,6 +334,9 @@ namespace PayLink.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("AttemptStartedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("Channel")
                         .HasColumnType("int");
 
@@ -331,20 +351,43 @@ namespace PayLink.Api.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("PaymentEventId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("RetryCount")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("PaymentId", "Channel");
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PaymentEventId", "Channel")
+                        .IsUnique()
+                        .HasFilter("[PaymentEventId] IS NOT NULL");
 
                     b.HasIndex("Status", "CreatedAt");
+
+                    b.HasIndex("Status", "NextAttemptAt");
 
                     b.ToTable("Notifications", (string)null);
                 });
@@ -465,7 +508,7 @@ namespace PayLink.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("BillerId")
+                    b.Property<Guid?>("BillerId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -480,8 +523,13 @@ namespace PayLink.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("SettlementDate")
+                        .IsUnique()
+                        .HasFilter("[BillerId] IS NULL");
+
                     b.HasIndex("BillerId", "SettlementDate")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[BillerId] IS NOT NULL");
 
                     b.ToTable("ReconciliationReports", (string)null);
                 });
@@ -647,9 +695,20 @@ namespace PayLink.Api.Data.Migrations
 
             modelBuilder.Entity("PayLink.Api.Modules.Notifications.Notification", b =>
                 {
+                    b.HasOne("PayLink.Api.Modules.Payments.PaymentEvent", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentEventId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("PayLink.Api.Modules.Payments.Payment", null)
                         .WithMany()
                         .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PayLink.Api.Modules.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -694,8 +753,7 @@ namespace PayLink.Api.Data.Migrations
                     b.HasOne("PayLink.Api.Modules.Billers.Biller", null)
                         .WithMany()
                         .HasForeignKey("BillerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("PayLink.Api.Modules.Wallet.LedgerEntry", b =>

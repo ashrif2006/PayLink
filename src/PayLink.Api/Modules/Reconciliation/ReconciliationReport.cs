@@ -7,12 +7,20 @@ namespace PayLink.Api.Modules.Reconciliation;
 public class ReconciliationReport
 {
     public Guid Id { get; private set; } = Guid.NewGuid();
-    public Guid BillerId { get; private set; }
+    public Guid? BillerId { get; private set; }
     public DateOnly SettlementDate { get; private set; }
     public string Discrepancies { get; private set; } = "[]";
     public DateTime CreatedAt { get; private set; } = DateTime.UtcNow;
 
     private ReconciliationReport() { } // EF Core
+
+    public ReconciliationReport(DateOnly settlementDate, string discrepancies = "[]")
+    {
+        Id = Guid.NewGuid();
+        SettlementDate = settlementDate;
+        Discrepancies = string.IsNullOrWhiteSpace(discrepancies) ? "[]" : discrepancies;
+        CreatedAt = DateTime.UtcNow;
+    }
 
     public ReconciliationReport(Guid billerId, DateOnly settlementDate, string discrepancies = "[]")
     {
@@ -25,4 +33,7 @@ public class ReconciliationReport
         Discrepancies = string.IsNullOrWhiteSpace(discrepancies) ? "[]" : discrepancies;
         CreatedAt = DateTime.UtcNow;
     }
+
+    public void ReplaceDiscrepancies(string discrepancies)
+        => Discrepancies = string.IsNullOrWhiteSpace(discrepancies) ? "[]" : discrepancies;
 }
