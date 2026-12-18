@@ -279,7 +279,7 @@ namespace PayLink.Api.Data.Migrations
                         {
                             Id = new Guid("30000000-0000-0000-0000-000000000004"),
                             BillerServiceId = new Guid("20000000-0000-0000-0000-000000000004"),
-                            Config = "{\"tiers\":[{\"upTo\":500,\"fee\":2.00},{\"upTo\":null,\"fee\":4.00}]}",
+                            Config = "{\"tiers\":[{\"upTo\":200,\"fee\":2.00},{\"upTo\":null,\"fee\":4.00}]}",
                             RuleType = "Tiered"
                         });
                 });
