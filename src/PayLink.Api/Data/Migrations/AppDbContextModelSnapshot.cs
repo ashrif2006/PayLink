@@ -420,12 +420,12 @@ namespace PayLink.Api.Data.Migrations
 
                     b.HasIndex("BillerServiceId");
 
-                    b.HasIndex("IdempotencyKey")
-                        .IsUnique();
-
                     b.HasIndex("WalletId");
 
                     b.HasIndex("InitiatedByUserId", "CreatedAt");
+
+                    b.HasIndex("InitiatedByUserId", "IdempotencyKey")
+                        .IsUnique();
 
                     b.ToTable("Payments", (string)null);
                 });

@@ -24,8 +24,8 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         b.Property(x => x.CreatedAt).IsRequired();
         b.Property(x => x.RowVersion).IsRowVersion();
 
-        // US-10: one payment per idempotency key.
-        b.HasIndex(x => x.IdempotencyKey).IsUnique();
+        // US-10: idempotency keys are unique within the initiating user's scope.
+        b.HasIndex(x => new { x.InitiatedByUserId, x.IdempotencyKey }).IsUnique();
 
         // US-18 daily limit and US-19 velocity check read payments by user and time.
         b.HasIndex(x => new { x.InitiatedByUserId, x.CreatedAt });

@@ -6,6 +6,7 @@ using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Wallet;
 using PayLink.Api.Modules.Fees;
 using PayLink.Api.Modules.Fraud;
+using PayLink.Api.Modules.Payments;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,6 +40,9 @@ builder.Services.AddScoped<IFraudCheckHandler, DailyLimitCheck>();
 builder.Services.AddScoped<IFraudCheckHandler, VelocityCheck>();
 
 builder.Services.AddScoped<IFraudChecker, FraudChecker>();
+
+// Payment Processing module
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 
 // Configure Entity Framework Core with SQL Server
 builder.Services.AddDbContext<AppDbContext>(options =>
