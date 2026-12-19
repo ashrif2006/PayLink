@@ -13,15 +13,12 @@ namespace PayLink.Api.Tests.Fees;
 
 public class CommissionIntegrationTests
 {
-    [Fact]
+    [SqlServerFact]
     public async Task CreditsCommissionOnlyOnceOnSqlServer()
     {
         var connectionString =
             Environment.GetEnvironmentVariable(
                 "PAYLINK_TEST_CONNECTION");
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-    return;
 
         var builder = new SqlConnectionStringBuilder(
             connectionString!)
@@ -114,6 +111,17 @@ public class CommissionIntegrationTests
         finally
         {
             await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    // A real skip: without a database the test is reported as skipped, not as passed.
+    // Same pattern as PaymentServiceTests.
+    private sealed class SqlServerFactAttribute : FactAttribute
+    {
+        public SqlServerFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PAYLINK_TEST_CONNECTION")))
+                Skip = "PAYLINK_TEST_CONNECTION is not configured.";
         }
     }
 }

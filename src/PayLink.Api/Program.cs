@@ -19,16 +19,29 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 // Accounts and Wallet module
-builder.Services.AddScoped<IUserDirectory, UserService>();
+// UserService is registered concretely too, so the registration endpoint can use it while other
+// modules keep seeing the IUserDirectory read model (same shape as WalletService/IWalletLedger).
+builder.Services.AddScoped<UserService>();
+builder.Services.AddScoped<IUserDirectory>(sp => sp.GetRequiredService<UserService>());
 builder.Services.AddScoped<WalletService>();
 builder.Services.AddScoped<IWalletLedger>(sp => sp.GetRequiredService<WalletService>());
 
 // Biller Catalog and Biller Integration modules
 builder.Services.AddScoped<IBillerCatalog, BillerCatalogRepository>();
-builder.Services.AddSingleton<IBillerGateway, ElectroCoGateway>();
-builder.Services.AddSingleton<IBillerGateway, AquaCoGateway>();
-builder.Services.AddSingleton<IBillerGateway, TopUpNetGateway>();
-builder.Services.AddSingleton<IBillerGateway, NetCoGateway>();
+
+// One HTTP client for every biller call. The 10 second timeout is US-13: when it fires, the call
+// throws and PaymentService marks the payment Unknown and keeps the funds held.
+builder.Services.AddHttpClient("biller", client => client.Timeout = TimeSpan.FromSeconds(10));
+
+// Each gateway is an adapter for one biller protocol. It gets its own base URL from configuration.
+builder.Services.AddSingleton<IBillerGateway>(sp => new ElectroCoGateway(
+    BillerClient(sp), BillerBaseUrl(sp, BillerCodes.ElectroCo)));
+builder.Services.AddSingleton<IBillerGateway>(sp => new AquaCoGateway(
+    BillerClient(sp), BillerBaseUrl(sp, BillerCodes.AquaCo)));
+builder.Services.AddSingleton<IBillerGateway>(sp => new TopUpNetGateway(
+    BillerClient(sp), BillerBaseUrl(sp, BillerCodes.TopUpNet)));
+builder.Services.AddSingleton<IBillerGateway>(sp => new NetCoGateway(
+    BillerClient(sp), BillerBaseUrl(sp, BillerCodes.NetCo)));
 builder.Services.AddSingleton<IBillerGatewayFactory, BillerGatewayFactory>();
 // Fees and Commissions module
 builder.Services.AddScoped<IFeeStrategy, FixedFeeStrategy>();
@@ -71,9 +84,16 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// Development only: apply pending migrations on startup, so a fresh clone plus `docker compose up`
+// (which runs the API as Development) no longer comes up against an empty database.
+// Production is deliberately left alone: there the schema is migrated on purpose, not by starting the app.
 if (app.Environment.IsDevelopment())
 {
+    using (var scope = app.Services.CreateScope())
+    {
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+    }
+
     app.UseSwagger();
     app.UseSwaggerUI();
 }
@@ -85,3 +105,18 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// The shared HTTP client the biller gateways use (handler pooling and the timeout live on it).
+static HttpClient BillerClient(IServiceProvider services)
+    => services.GetRequiredService<IHttpClientFactory>().CreateClient("biller");
+
+// Billers:<Biller>:BaseUrl overrides one biller; Billers:BaseUrl is the fallback for all four,
+// which is what the mock needs because it serves all four protocols on one host.
+static string BillerBaseUrl(IServiceProvider services, string billerId)
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+
+    return configuration[$"Billers:{billerId}:BaseUrl"]
+        ?? configuration["Billers:BaseUrl"]
+        ?? "http://localhost:5099";
+}

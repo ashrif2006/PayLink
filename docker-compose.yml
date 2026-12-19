@@ -29,9 +29,21 @@ services:
       ASPNETCORE_ENVIRONMENT: "Development"
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__DefaultConnection: "Server=db,1433;Database=${DB_NAME};User Id=sa;Password=${DB_PASSWORD};TrustServerCertificate=True;"
+      Billers__BaseUrl: "http://biller-mock:8080"
     depends_on:
       db:
         condition: service_healthy
+      biller-mock:
+        condition: service_started
+
+  biller-mock:
+    build:
+      context: .
+      dockerfile: mocks/BillerMock/Dockerfile
+    container_name: paylink-biller-mock
+    restart: unless-stopped
+    ports:
+      - "5099:8080"
 
 volumes:
   paylink_sql_data:

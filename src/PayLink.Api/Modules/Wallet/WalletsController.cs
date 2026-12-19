@@ -46,6 +46,8 @@ public class WalletsController : ControllerBase
     }
 
     // PL-10: an unknown user is 404, not a 500 from the Wallets -> Users foreign key.
+    // PL-04: a non-positive amount is rejected by WalletService with ArgumentException.
+    // That is the caller's mistake, so it answers 400 instead of the default 500.
     private async Task<ActionResult<T>> RunAsync<T>(Func<Task<T>> action)
     {
         try
@@ -55,6 +57,10 @@ public class WalletsController : ControllerBase
         catch (UserNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
         }
     }
 }
