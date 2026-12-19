@@ -26,6 +26,18 @@ public interface IUserDirectory
     Task UnblockAsync(Guid userId, CancellationToken ct = default);
 }
 
+/// <summary>Thrown when a registration reuses an identity that is already taken; the API turns it into 409.</summary>
+public class DuplicateUserException : Exception
+{
+    public DuplicateUserException(string name)
+        : base($"A user named '{name}' is already registered.")
+    {
+        UserName = name;
+    }
+
+    public string UserName { get; }
+}
+
 /// <summary>Thrown when a user id does not exist; the API turns it into 404 (PL-10).</summary>
 public class UserNotFoundException : Exception
 {

@@ -1,0 +1,2 @@
+Expand-Archive -Path .\PayLink-final.zip -DestinationPath . -Force
+dotnet build .\src\PayLink.Api\PayLink.Api.sln -warnaserror

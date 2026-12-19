@@ -1,8 +1,8 @@
 ﻿// Integration test for the wallet concurrency path (Wallets.RowVersion).
 // Covers: two payments cannot both hold the same funds.
 //
-// It needs a real SQL Server, so it does nothing unless PAYLINK_TEST_CONNECTION holds a
-// connection string for one. A normal `dotnet test` stays green without a database.
+// It needs a real SQL Server, so it only runs when PAYLINK_TEST_CONNECTION holds a connection
+// string for one. Without that variable the test is reported as skipped, not as passed.
 //
 // The assertion is deterministic (exactly one hold wins). Which way the loser fails depends on
 // timing: if the two holds overlap it is DbUpdateConcurrencyException -> retry -> insufficient
@@ -30,18 +30,11 @@ public class WalletConcurrencyTests
 
     public WalletConcurrencyTests(ITestOutputHelper output) => _output = output;
 
-    [Fact]
+    [SqlServerFact]
     public async Task Two_parallel_holds_on_the_same_wallet_let_exactly_one_win()
     {
-        var serverConnectionString = Environment.GetEnvironmentVariable(ConnectionVariable);
-
-        if (string.IsNullOrWhiteSpace(serverConnectionString))
-        {
-            _output.WriteLine(
-                $"{ConnectionVariable} is not set, so this test was skipped. " +
-                "Set it to a SQL Server connection string to run the concurrency check.");
-            return;
-        }
+        // The attribute above skips this test when the variable is unset, so it is always set here.
+        var serverConnectionString = Environment.GetEnvironmentVariable(ConnectionVariable)!;
 
         var databaseName = "PayLinkTest_" + Guid.NewGuid().ToString("N");
         var databaseConnectionString = WithDatabase(serverConnectionString, databaseName);
@@ -211,5 +204,16 @@ BEGIN
     DROP DATABASE [{databaseName}];
 END";
         await command.ExecuteNonQueryAsync();
+    }
+
+    // A real skip: without a database the test is reported as skipped, not as passed.
+    // Same pattern as PaymentServiceTests.
+    private sealed class SqlServerFactAttribute : FactAttribute
+    {
+        public SqlServerFactAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable)))
+                Skip = $"{ConnectionVariable} is not configured.";
+        }
     }
 }

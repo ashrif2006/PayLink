@@ -443,19 +443,26 @@ public sealed class PaymentServiceTests
             await using (var setupDb = new AppDbContext(options))
             {
                 await setupDb.Database.MigrateAsync();
+
+                // The migration already seeds the billers and their services (BillerConfiguration
+                // and BillerServiceConfiguration HasData), electroco/Electricity included. Adding
+                // a second "electroco" biller is refused by the unique index IX_Billers_Code, and
+                // its BillerService row then fails FK_BillerServices_Billers_BillerId, so the test
+                // reuses the seeded service instead of inserting its own.
+                var electroCo = await setupDb.Billers.SingleAsync(b => b.Code == BillerCodes.ElectroCo);
+                serviceId = await setupDb.BillerServices
+                    .Where(s => s.BillerId == electroCo.Id && s.Name == "Electricity")
+                    .Select(s => s.Id)
+                    .SingleAsync();
+
                 var user = new User("Concurrent payment customer");
-                var biller = new Biller("electroco", "ElectroCo", "REST");
-                var billerService = new BillerService(biller.Id, "Electricity");
                 setupDb.Users.Add(user);
-                setupDb.Billers.Add(biller);
-                setupDb.BillerServices.Add(billerService);
                 await setupDb.SaveChangesAsync();
 
                 var users = new UserService(setupDb);
                 var wallet = new WalletService(setupDb, users);
                 await wallet.TopUpAsync(user.Id, 100m);
                 userId = user.Id;
-                serviceId = billerService.Id;
             }
 
             var gateway = new FakeGateway(null, null);

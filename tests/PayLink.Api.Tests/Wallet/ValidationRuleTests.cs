@@ -33,18 +33,28 @@ public class ValidationRuleTests
         return new AppDbContext(options);
     }
 
-    [Theory] // PL-04: Amounts <= 0 are rejected and leave the ledger empty
+    [Theory] // PL-04: Amounts <= 0 are answered 400 BadRequest and leave the ledger empty
     [InlineData(0.00)]
     [InlineData(-0.01)]
     [InlineData(-50.00)]
-    public async Task Non_positive_top_up_amount_is_rejected_without_writing_ledger_entry(double rawAmount)
+    public async Task Non_positive_top_up_amount_returns_bad_request(double rawAmount)
     {
         var amount = (decimal)rawAmount;
         await using var db = CreateDbContext();
         var service = new WalletService(db, new UserService(db));
-        var userId = Guid.NewGuid();
+        var env = new FakeWebHostEnvironment { EnvironmentName = "Development" };
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.TopUpAsync(userId, amount)); // PL-04
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers["X-User-Id"] = Guid.NewGuid().ToString();
+
+        var controller = new WalletsController(service, env)
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext }
+        };
+
+        var response = await controller.TopUp(new TopUpRequest(amount), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(response.Result); // PL-04
         Assert.Empty(await db.LedgerEntries.ToListAsync()); // PL-04
     }
 
