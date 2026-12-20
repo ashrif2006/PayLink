@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using PayLink.Api.Common;
 using PayLink.Api.Data;
 using PayLink.Api.Modules.Billers;
 using PayLink.Api.Modules.Fees;
@@ -402,7 +404,7 @@ public sealed class PaymentServiceTests
     public async Task PaymentsController_GetReturns404ForMissingPayment()
     {
         await using var harness = await CreateHarnessAsync();
-        var controller = CreateController(harness.Service, harness.UserId);
+        var controller = CreateController(harness.Service, harness.UserId, harness.Db);
 
         var result = await controller.GetById(Guid.NewGuid(), CancellationToken.None);
 
@@ -413,7 +415,7 @@ public sealed class PaymentServiceTests
     public async Task PaymentsController_CreateReturns201ForACompletedPayment()
     {
         await using var harness = await CreateHarnessAsync();
-        var controller = CreateController(harness.Service, harness.UserId);
+        var controller = CreateController(harness.Service, harness.UserId, harness.Db);
         controller.Request.Headers["Idempotency-Key"] = "controller-key";
 
         var result = await controller.Create(CreateRequest(), CancellationToken.None);
@@ -503,9 +505,9 @@ public sealed class PaymentServiceTests
     private static PaymentRequest CreateRequest(decimal amount = 50m)
         => new(BillerServiceId, "account-123", amount);
 
-    private static PaymentsController CreateController(IPaymentService service, Guid userId)
+    private static PaymentsController CreateController(IPaymentService service, Guid userId, AppDbContext db)
     {
-        var controller = new PaymentsController(service, new TestWebHostEnvironment());
+        var controller = new PaymentsController(service, new UserService(db), new TestWebHostEnvironment());
         var context = new DefaultHttpContext();
         context.Request.Headers["X-User-Id"] = userId.ToString();
         controller.ControllerContext = new ControllerContext { HttpContext = context };
@@ -518,16 +520,30 @@ public sealed class PaymentServiceTests
         IFeeCalculator fees)
     {
         var users = new UserService(db);
+        var ledger = new WalletService(db, users);
         return new PaymentService(
             db,
             users,
-            new WalletService(db, users),
+            ledger,
             new BillerCatalogRepository(db),
             new FakeGatewayFactory(gateway),
             fees,
             new FakeFraudChecker(new FraudResult(true)),
+            CreateCommissionService(db, ledger),
+            new UnitOfWork(db),
             NullLogger<PaymentService>.Instance);
     }
+
+    private static ICommissionService CreateCommissionService(AppDbContext db, IWalletLedger wallet)
+        => new CommissionService(
+            db,
+            wallet,
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Fees:CommissionRate"] = "0.40"
+                })
+                .Build());
 
     private static async Task<Harness> CreateHarnessAsync(
         decimal initialBalance = 100m,
@@ -553,16 +569,19 @@ public sealed class PaymentServiceTests
             await wallet.TopUpAsync(user.Id, initialBalance);
 
         var gateway = new FakeGateway(billerResult, billerException);
+        var ledger = failCapture || failRelease
+            ? new FailingWalletLedger(wallet, failCapture, failRelease)
+            : (IWalletLedger)wallet;
         var service = new PaymentService(
             db,
             users,
-            failCapture || failRelease
-                ? new FailingWalletLedger(wallet, failCapture, failRelease)
-                : wallet,
+            ledger,
             new FakeBillerCatalog(serviceExists),
             new FakeGatewayFactory(gateway),
             new FakeFeeCalculator(2m),
             new FakeFraudChecker(fraudResult ?? new FraudResult(true)),
+            CreateCommissionService(db, ledger),
+            new UnitOfWork(db),
             NullLogger<PaymentService>.Instance);
 
         return new Harness(db, user.Id, wallet, gateway, service);
@@ -593,6 +612,9 @@ public sealed class PaymentServiceTests
             string billerCode,
             CancellationToken ct = default)
             => Task.FromResult<BillerServiceInfo?>(null);
+
+        public Task<Guid?> FindBillerIdOfServiceAsync(Guid billerServiceId, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(null);
 
         public Task<BillerServiceInfo?> FindServiceAsync(Guid billerServiceId, CancellationToken ct = default)
             => Task.FromResult<BillerServiceInfo?>(
@@ -709,6 +731,14 @@ public sealed class PaymentServiceTests
             => failCapture
                 ? throw new InvalidOperationException("Simulated capture failure.")
                 : inner.CaptureAsync(userId, amount, paymentId, reference, ct);
+
+        public Task<LedgerMovement> RefundAsync(
+            Guid userId,
+            decimal amount,
+            Guid paymentId,
+            string? reference = null,
+            CancellationToken ct = default)
+            => inner.RefundAsync(userId, amount, paymentId, reference, ct);
 
         public Task<LedgerMovement> CreditCommissionAsync(
             Guid userId,

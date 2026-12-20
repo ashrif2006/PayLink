@@ -1,27 +1,27 @@
-using Microsoft.EntityFrameworkCore;
-using PayLink.Api.Data;
-using PayLink.Api.Modules.Users;
+using PayLink.Api.Modules.Payments;
 
 namespace PayLink.Api.Modules.Fraud;
 
-public class VelocityCheck : IFraudCheckHandler
+/// <summary>US-19: too many payments in a short window block the account for a while.</summary>
+public class VelocityCheck : FraudRuleBase
 {
-    private readonly AppDbContext _db;
+    private readonly IPaymentHistory _history;
     private readonly IConfiguration _configuration;
 
     public VelocityCheck(
-        AppDbContext db,
+        IPaymentHistory history,
         IConfiguration configuration)
     {
-        _db = db;
+        _history = history;
         _configuration = configuration;
     }
 
-    public async Task<FraudResult> CheckAsync(
-        User user,
-        decimal amount,
-        CancellationToken ct = default)
+    protected override async Task<FraudResult> CheckAsync(
+        FraudContext context,
+        CancellationToken ct)
     {
+        var user = context.User;
+
         int maxPayments =
             _configuration.GetValue<int>("Fraud:MaxPayments");
 
@@ -34,11 +34,8 @@ public class VelocityCheck : IFraudCheckHandler
         var now = DateTime.UtcNow;
         var since = now.AddSeconds(-windowSeconds);
 
-        int count = await _db.Payments.CountAsync(
-            p => p.InitiatedByUserId == user.Id &&
-                 p.CreatedAt >= since &&
-                 p.CreatedAt <= now,
-            ct);
+        // ADR-003: payment facts come from the Payments module.
+        int count = await _history.CountCreatedSinceAsync(user.Id, since, ct);
 
         if (count >= maxPayments)
         {

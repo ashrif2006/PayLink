@@ -27,4 +27,16 @@ public class FeeRule
         RuleType = ruleType.Trim();
         Config = config.Trim();
     }
+
+    /// <summary>US-16 / UC-13: an administrator changes the rule of a service.</summary>
+    public void Replace(string ruleType, string config)
+    {
+        if (string.IsNullOrWhiteSpace(ruleType))
+            throw new ArgumentException("Rule type is required.", nameof(ruleType));
+        if (string.IsNullOrWhiteSpace(config))
+            throw new ArgumentException("Rule configuration is required.", nameof(config));
+
+        RuleType = ruleType.Trim();
+        Config = config.Trim();
+    }
 }

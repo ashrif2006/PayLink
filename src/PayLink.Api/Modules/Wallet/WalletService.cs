@@ -106,6 +106,9 @@ public class WalletService : IWalletLedger
     public async Task<LedgerMovement> CaptureAsync(Guid userId, decimal amount, Guid paymentId, string? reference = null, CancellationToken ct = default)
         => await ApplyMovementAsync(userId, wallet => wallet.Capture(amount, reference, paymentId), ct);
     
+    public async Task<LedgerMovement> RefundAsync(Guid userId, decimal amount, Guid paymentId, string? reference = null, CancellationToken ct = default)
+        => await ApplyMovementAsync(userId, wallet => wallet.Refund(amount, reference, paymentId), ct);
+
     public async Task<LedgerMovement> CreditCommissionAsync(Guid userId,decimal amount,Guid paymentId,CancellationToken ct = default)
     => await ApplyMovementAsync(userId,wallet => wallet.CreditCommission(amount, paymentId),ct);
     

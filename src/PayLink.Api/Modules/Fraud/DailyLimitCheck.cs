@@ -1,47 +1,37 @@
-using Microsoft.EntityFrameworkCore;
-using PayLink.Api.Data;
-using PayLink.Api.Modules.Users;
 using PayLink.Api.Modules.Payments;
+using PayLink.Api.Modules.Users;
 
 namespace PayLink.Api.Modules.Fraud;
 
-public class DailyLimitCheck : IFraudCheckHandler
+/// <summary>US-19: the amount plus everything already paid today must stay under the daily limit.</summary>
+public class DailyLimitCheck : FraudRuleBase
 {
-    private readonly AppDbContext _db;
+    private readonly IPaymentHistory _history;
     private readonly IConfiguration _configuration;
 
     public DailyLimitCheck(
-        AppDbContext db,
+        IPaymentHistory history,
         IConfiguration configuration)
     {
-        _db = db;
+        _history = history;
         _configuration = configuration;
     }
 
-    public async Task<FraudResult> CheckAsync(
-        User user,
-        decimal amount,
-        CancellationToken ct = default)
+    protected override async Task<FraudResult> CheckAsync(
+        FraudContext context,
+        CancellationToken ct)
     {
+        var user = context.User;
+
         decimal limit =
             user.VerificationLevel == VerificationLevel.Verified
             ? _configuration.GetValue<decimal>("Fraud:VerifiedDailyLimit")
             : _configuration.GetValue<decimal>("Fraud:BasicDailyLimit");
 
-        var today = DateTime.UtcNow.Date;
-        var tomorrow = today.AddDays(1);
+        // ADR-003: the payment facts come from the Payments module, not from its table.
+        decimal total = await _history.SumAmountForDayAsync(user.Id, DateTime.UtcNow, ct);
 
-        decimal total = await _db.Payments
-            .Where(p =>
-                p.InitiatedByUserId == user.Id &&
-                p.CreatedAt >= today &&
-                p.CreatedAt < tomorrow &&
-                p.Status != PaymentStatus.Rejected &&
-                p.Status != PaymentStatus.Failed &&
-                p.Status != PaymentStatus.Refunded)
-            .SumAsync(p => p.Amount, ct);
-
-        if (total + amount > limit)
+        if (total + context.Amount > limit)
         {
             return new FraudResult(
                 false, "Daily payment limit exceeded.");

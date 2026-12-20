@@ -17,6 +17,19 @@ public sealed class PaymentNotFoundException : Exception
         : base($"Payment '{paymentId}' was not found.") { }
 }
 
+public sealed class PaymentNotRefundableException : Exception
+{
+    public PaymentNotRefundableException(Guid paymentId, PaymentStatus status)
+        : base($"Payment '{paymentId}' is {status} and can only be refunded when it is Completed.")
+    {
+        PaymentId = paymentId;
+        Status = status;
+    }
+
+    public Guid PaymentId { get; }
+    public PaymentStatus Status { get; }
+}
+
 public sealed class PaymentIdempotencyConflictException : Exception
 {
     public PaymentIdempotencyConflictException()

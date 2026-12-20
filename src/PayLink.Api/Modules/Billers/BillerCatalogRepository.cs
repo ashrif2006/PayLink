@@ -55,6 +55,18 @@ public class BillerCatalogRepository : IBillerCatalog
             .FirstOrDefaultAsync(ct);
     }
 
+    public async Task<Guid?> FindBillerIdOfServiceAsync(Guid billerServiceId, CancellationToken ct = default)
+    {
+        if (billerServiceId == Guid.Empty)
+            return null;
+
+        return await _db.BillerServices
+            .AsNoTracking()
+            .Where(service => service.Id == billerServiceId)
+            .Select(service => (Guid?)service.BillerId)
+            .SingleOrDefaultAsync(ct);
+    }
+
     public async Task<BillerServiceInfo?> FindServiceAsync(Guid billerServiceId, CancellationToken ct = default)
     {
         if (billerServiceId == Guid.Empty)

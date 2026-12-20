@@ -2,13 +2,15 @@ using PayLink.Api.Modules.Users;
 
 namespace PayLink.Api.Modules.Fraud;
 
-public class BlockedAccountCheck : IFraudCheckHandler
+/// <summary>US-19: a blocked account cannot pay. A block that has expired is lifted on the way.</summary>
+public class BlockedAccountCheck : FraudRuleBase
 {
-    public Task<FraudResult> CheckAsync(
-        User user,
-        decimal amount,
-        CancellationToken ct = default)
+    protected override Task<FraudResult> CheckAsync(
+        FraudContext context,
+        CancellationToken ct)
     {
+        var user = context.User;
+
         if (user.IsBlocked)
         {
             if (user.BlockedUntil == null ||

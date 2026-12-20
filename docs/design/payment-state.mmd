@@ -13,7 +13,9 @@ stateDiagram-v2
     Unknown --> Completed : Callback, retry, or settlement file confirms payment
     Unknown --> Failed : Biller refuses or reconciliation finds no payment
 
+    Completed --> Refunded : Genuine refund requested by support
     Completed --> [*]
     Rejected --> [*]
     %% Refunded is reserved for a genuine refund, not a release after biller decline.
+    %% Releasing held funds after a biller decline leaves the payment Failed.
     Refunded --> [*]

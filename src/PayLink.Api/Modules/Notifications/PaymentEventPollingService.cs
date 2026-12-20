@@ -6,8 +6,7 @@ namespace PayLink.Api.Modules.Notifications;
 
 public sealed class PaymentEventPollingService(
     AppDbContext db,
-    PaymentCompletedEventHandler completedHandler,
-    PaymentFailedEventHandler failedHandler,
+    IPaymentEventPublisher publisher,
     ILogger<PaymentEventPollingService> logger)
 {
     public async Task ProcessBatchAsync(CancellationToken cancellationToken = default)
@@ -15,7 +14,9 @@ public sealed class PaymentEventPollingService(
         var events = await db.PaymentEvents
             .AsNoTracking()
             .Where(e =>
-                (e.ToStatus == PaymentStatus.Completed || e.ToStatus == PaymentStatus.Failed) &&
+                (e.ToStatus == PaymentStatus.Completed ||
+                 e.ToStatus == PaymentStatus.Failed ||
+                 e.ToStatus == PaymentStatus.Refunded) &&
                 db.Notifications.Count(n => n.PaymentEventId == e.Id) < 2)
             .OrderBy(e => e.CreatedAt)
             .Take(100)
@@ -25,10 +26,9 @@ public sealed class PaymentEventPollingService(
         {
             try
             {
-                if (paymentEvent.ToStatus == PaymentStatus.Completed)
-                    await completedHandler.HandleAsync(paymentEvent, cancellationToken);
-                else
-                    await failedHandler.HandleAsync(paymentEvent, cancellationToken);
+                // The poller only finds the events that are due; the publisher hands each one to
+                // every observer, so Notifications is one observer rather than the only consumer.
+                await publisher.PublishAsync(paymentEvent, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -38,7 +38,7 @@ public sealed class PaymentEventPollingService(
             {
                 logger.LogError(
                     exception,
-                    "Could not create notifications for payment event {PaymentEventId}.",
+                    "Could not process payment event {PaymentEventId}.",
                     paymentEvent.Id);
             }
         }

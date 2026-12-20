@@ -19,7 +19,7 @@ public class FeeCalculatorTests
 
     private static FeeCalculator CreateCalculator(AppDbContext db)
     {
-        return new FeeCalculator(db, new IFeeStrategy[]
+        return new FeeCalculator(db, new BillerCatalogRepository(db), new IFeeStrategy[]
         {
             new FixedFeeStrategy(),
             new PercentageFeeStrategy(),

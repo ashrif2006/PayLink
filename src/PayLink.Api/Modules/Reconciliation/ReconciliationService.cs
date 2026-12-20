@@ -6,8 +6,185 @@ using PayLink.Api.Modules.Wallet;
 
 namespace PayLink.Api.Modules.Reconciliation;
 
-public sealed class ReconciliationService(AppDbContext db)
+public sealed class ReconciliationService(AppDbContext db) : IReconciliationService
 {
+    public Task<ReconciliationReportResponse> GenerateAsync(
+        DateOnly? reconciliationDate = null,
+        CancellationToken ct = default)
+        => GenerateDailyReportAsync(reconciliationDate, ct)
+            .ContinueWith(task => ToResponse(task.Result), ct);
+
+    public async Task<IReadOnlyList<ReconciliationReportResponse>> ListAsync(
+        int limit = 30,
+        CancellationToken ct = default)
+    {
+        var reports = await db.ReconciliationReports
+            .AsNoTracking()
+            .OrderByDescending(r => r.SettlementDate)
+            .ThenByDescending(r => r.CreatedAt)
+            .Take(Math.Clamp(limit, 1, 200))
+            .ToListAsync(ct);
+
+        return reports.Select(ToResponse).ToList();
+    }
+
+    public async Task<ReconciliationReportResponse?> GetAsync(Guid reportId, CancellationToken ct = default)
+    {
+        var report = await db.ReconciliationReports
+            .AsNoTracking()
+            .SingleOrDefaultAsync(r => r.Id == reportId, ct);
+
+        return report is null ? null : ToResponse(report);
+    }
+
+    public async Task<ReconciliationReportResponse> ReconcileWithSettlementFileAsync(
+        Guid billerId,
+        DateOnly settlementDate,
+        string settlementFileContent,
+        CancellationToken ct = default)
+    {
+        if (billerId == Guid.Empty)
+            throw new ArgumentException("A biller is required.", nameof(billerId));
+
+        var records = SettlementFile.Parse(settlementFileContent);
+        var start = settlementDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var end = start.AddDays(1);
+
+        var serviceIds = await db.BillerServices
+            .AsNoTracking()
+            .Where(service => service.BillerId == billerId)
+            .Select(service => service.Id)
+            .ToListAsync(ct);
+
+        var payments = await db.Payments
+            .AsNoTracking()
+            .Where(payment => serviceIds.Contains(payment.BillerServiceId) &&
+                              payment.CreatedAt >= start &&
+                              payment.CreatedAt < end)
+            .ToListAsync(ct);
+
+        var byReference = new Dictionary<string, Payment>(StringComparer.OrdinalIgnoreCase);
+        foreach (var payment in payments)
+        {
+            if (!string.IsNullOrWhiteSpace(payment.BillerReference))
+                byReference[payment.BillerReference!] = payment;
+            byReference[payment.Id.ToString()] = payment;
+        }
+
+        var discrepancies = new List<ReconciliationDiscrepancy>();
+        var matched = new HashSet<Guid>();
+
+        foreach (var record in records)
+        {
+            if (!byReference.TryGetValue(record.Reference, out var payment))
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "SettlementWithoutPayment",
+                    $"The biller settlement file reports '{record.Reference}' as {record.Status}, " +
+                    "but PayLink has no matching payment.",
+                    ActualAmount: record.Amount));
+                continue;
+            }
+
+            matched.Add(payment.Id);
+
+            if (record.Amount != payment.TotalAmount)
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "SettlementAmountMismatch",
+                    $"The biller settlement amount differs from the payment total for '{record.Reference}'.",
+                    payment.Id,
+                    ExpectedAmount: payment.TotalAmount,
+                    ActualAmount: record.Amount));
+            }
+
+            var billerSaysPaid = record.Status == "paid";
+            var billerSaysFailed = record.Status == "failed";
+
+            if (billerSaysPaid && payment.Status == PaymentStatus.Failed)
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "BillerPaidButPayLinkFailed",
+                    $"The biller reports '{record.Reference}' as paid, but PayLink recorded the payment as Failed.",
+                    payment.Id,
+                    ExpectedAmount: payment.TotalAmount,
+                    ActualAmount: record.Amount));
+            }
+            else if (billerSaysPaid && payment.Status == PaymentStatus.Unknown)
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "BillerPaidButPayLinkUnknown",
+                    $"The biller reports '{record.Reference}' as paid, but the payment is still Unknown in PayLink.",
+                    payment.Id,
+                    ExpectedAmount: payment.TotalAmount,
+                    ActualAmount: record.Amount));
+            }
+            else if (billerSaysFailed && payment.Status == PaymentStatus.Completed)
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "BillerFailedButPayLinkCompleted",
+                    $"The biller reports '{record.Reference}' as failed, but PayLink recorded the payment as Completed.",
+                    payment.Id,
+                    ExpectedAmount: payment.TotalAmount,
+                    ActualAmount: record.Amount));
+            }
+        }
+
+        foreach (var payment in payments)
+        {
+            if (matched.Contains(payment.Id))
+                continue;
+
+            discrepancies.Add(new ReconciliationDiscrepancy(
+                "PaymentMissingFromSettlementFile",
+                "The payment exists in PayLink but not in the biller settlement file.",
+                payment.Id,
+                ExpectedAmount: payment.TotalAmount,
+                ActualAmount: 0m));
+        }
+
+        var serialized = JsonSerializer.Serialize(discrepancies);
+        var report = await db.ReconciliationReports
+            .SingleOrDefaultAsync(
+                existing => existing.BillerId == billerId && existing.SettlementDate == settlementDate,
+                ct);
+
+        if (report is null)
+        {
+            report = new ReconciliationReport(billerId, settlementDate, serialized);
+            db.ReconciliationReports.Add(report);
+        }
+        else
+        {
+            report.ReplaceDiscrepancies(serialized);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return ToResponse(report);
+    }
+
+    private static ReconciliationReportResponse ToResponse(ReconciliationReport report)
+    {
+        IReadOnlyList<ReconciliationDiscrepancy> discrepancies;
+
+        try
+        {
+            discrepancies = JsonSerializer.Deserialize<List<ReconciliationDiscrepancy>>(report.Discrepancies)
+                ?? new List<ReconciliationDiscrepancy>();
+        }
+        catch (JsonException)
+        {
+            discrepancies = Array.Empty<ReconciliationDiscrepancy>();
+        }
+
+        return new ReconciliationReportResponse(
+            report.Id,
+            report.BillerId,
+            report.SettlementDate,
+            discrepancies,
+            report.CreatedAt);
+    }
+
     public async Task<ReconciliationReport> GenerateDailyReportAsync(
         DateOnly? reconciliationDate = null,
         CancellationToken cancellationToken = default)
@@ -62,15 +239,16 @@ public sealed class ReconciliationService(AppDbContext db)
                 continue;
             }
 
-            if (payment.Status is not (PaymentStatus.Completed or PaymentStatus.Failed))
+            if (payment.Status is not (PaymentStatus.Completed or PaymentStatus.Failed or PaymentStatus.Refunded))
                 continue;
 
             var entries = paymentLedgerEntries
                 .Where(entry => entry.PaymentId == payment.Id)
                 .ToArray();
-            var expectedSettlement = payment.Status == PaymentStatus.Completed
-                ? LedgerEntryType.Capture
-                : LedgerEntryType.Release;
+            // A refunded payment was captured first, so the capture is still the settlement entry.
+            var expectedSettlement = payment.Status == PaymentStatus.Failed
+                ? LedgerEntryType.Release
+                : LedgerEntryType.Capture;
             var holds = entries
                 .Where(entry => entry.EntryType == LedgerEntryType.Hold)
                 .Sum(entry => entry.Amount);
@@ -118,6 +296,38 @@ public sealed class ReconciliationService(AppDbContext db)
                     payment.Id,
                     ExpectedAmount: payment.TotalAmount,
                     ActualAmount: settlement));
+            }
+
+            var refunds = entries
+                .Where(entry => entry.EntryType == LedgerEntryType.Refund)
+                .Sum(entry => entry.Amount);
+            if (payment.Status == PaymentStatus.Refunded)
+            {
+                if (refunds == 0)
+                {
+                    discrepancies.Add(new ReconciliationDiscrepancy(
+                        "MissingRefund",
+                        "No wallet refund entry exists for this refunded payment.",
+                        payment.Id,
+                        ExpectedAmount: payment.TotalAmount,
+                        ActualAmount: 0m));
+                }
+                else if (refunds != payment.TotalAmount)
+                {
+                    discrepancies.Add(new ReconciliationDiscrepancy(
+                        "IncorrectRefundAmount",
+                        "The wallet refund amount does not match the payment total.",
+                        payment.Id,
+                        ExpectedAmount: payment.TotalAmount,
+                        ActualAmount: refunds));
+                }
+            }
+            else if (refunds > 0)
+            {
+                discrepancies.Add(new ReconciliationDiscrepancy(
+                    "UnexpectedRefund",
+                    "A wallet refund exists for a payment that is not refunded.",
+                    payment.Id));
             }
 
             if (entries.Any(entry => !string.Equals(entry.Currency, payment.Currency, StringComparison.OrdinalIgnoreCase)))

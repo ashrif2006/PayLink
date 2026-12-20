@@ -24,4 +24,7 @@ public interface IBillerCatalog
     Task<BillerServiceInfo?> FindServiceByBillerCodeAsync(string billerCode, CancellationToken ct = default);
 
     Task<BillerServiceInfo?> FindServiceAsync(Guid billerServiceId, CancellationToken ct = default);
+
+    /// <summary>The biller that owns a service, for modules that key their own data on the biller.</summary>
+    Task<Guid?> FindBillerIdOfServiceAsync(Guid billerServiceId, CancellationToken ct = default);
 }

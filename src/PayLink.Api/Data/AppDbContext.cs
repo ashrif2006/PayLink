@@ -40,6 +40,7 @@ public class AppDbContext : DbContext
     // Payment Processing
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
+    public DbSet<PaymentDispute> PaymentDisputes => Set<PaymentDispute>();
 
     // Fees and Commissions
     public DbSet<FeeRule> FeeRules => Set<FeeRule>();
