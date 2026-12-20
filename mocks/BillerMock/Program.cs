@@ -141,4 +141,80 @@ app.MapPost("/netco/pay", async (HttpRequest request) =>
     return Results.Text(csv, "text/csv");
 });
 
+// ------------------------------------------------------- ElectroCo v2: signed JSON, piasters
+// Change request (brief section 2.4). Field names changed, amounts are whole piasters, and every
+// request must carry X-ElectroCo-Signature = HMAC-SHA256(key, timestamp \n METHOD \n pathAndQuery \n body).
+var electroCoV2Key = builder.Configuration["ElectroCoSigningKey"]
+    ?? "dev-electroco-signing-key-change-me";
+
+app.MapGet("/electroco/v2/bill-inquiry", (HttpRequest request, string meter) =>
+{
+    if (!HasValidSignature(request, electroCoV2Key, string.Empty))
+        return Results.Json(new { error = "invalid or missing signature" }, statusCode: 401);
+
+    var bill = BillFixtures.For(BillFixtures.ElectroCoAmount, "Ahmed Ashraf", meter);
+
+    return Results.Json(new
+    {
+        meterNumber = bill.Account,
+        customer = bill.CustomerName,
+        amountDuePiasters = (long)(bill.Amount * 100m),
+        state = bill.Status switch
+        {
+            BillStatus.AlreadyPaid => "settled",
+            BillStatus.Refused => "blocked",
+            _ => "unpaid"
+        },
+        note = bill.Reason
+    });
+});
+
+app.MapPost("/electroco/v2/settle", async (HttpRequest request) =>
+{
+    using var reader = new StreamReader(request.Body);
+    var raw = await reader.ReadToEndAsync();
+
+    if (!HasValidSignature(request, electroCoV2Key, raw))
+        return Results.Json(new { error = "invalid or missing signature" }, statusCode: 401);
+
+    using var body = JsonDocument.Parse(raw);
+    var meter = body.RootElement.GetProperty("meterNumber").GetString() ?? string.Empty;
+    var paymentRef = body.RootElement.GetProperty("paymentRef").GetString() ?? string.Empty;
+    var amountPiasters = body.RootElement.GetProperty("amountPiasters").GetInt64();
+    var outcome = BillFixtures.Pay(meter, "ELC2", paymentRef);
+
+    return Results.Json(new
+    {
+        accepted = outcome.Success,
+        providerRef = outcome.BillerReference,
+        declineReason = outcome.Reason,
+        amountPiasters
+    });
+});
+
+// What the v2 biller checks on every request. Same canonical string as ElectroCoGatewayV2.Sign.
+static bool HasValidSignature(HttpRequest request, string key, string body)
+{
+    var timestamp = request.Headers["X-ElectroCo-Timestamp"].ToString();
+    var signature = request.Headers["X-ElectroCo-Signature"].ToString();
+
+    if (string.IsNullOrWhiteSpace(timestamp) || string.IsNullOrWhiteSpace(signature))
+        return false;
+
+    var payload = string.Join('\n',
+        timestamp,
+        request.Method.ToUpperInvariant(),
+        $"{request.Path}{request.QueryString}",
+        body);
+
+    using var hmac = new System.Security.Cryptography.HMACSHA256(
+        Encoding.UTF8.GetBytes(key));
+    var expected = Convert.ToHexString(hmac.ComputeHash(
+        Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+
+    return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+        Encoding.UTF8.GetBytes(expected),
+        Encoding.UTF8.GetBytes(signature.ToLowerInvariant()));
+}
+
 app.Run();
