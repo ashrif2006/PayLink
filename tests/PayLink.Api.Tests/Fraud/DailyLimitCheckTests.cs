@@ -30,7 +30,7 @@ public class DailyLimitCheckTests
                 })
             .Build();
 
-        return new DailyLimitCheck(db, config);
+        return new DailyLimitCheck(new PaymentHistoryRepository(db), config);
     }
 
     [Theory]

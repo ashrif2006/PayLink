@@ -76,15 +76,18 @@ public class Payment
         CreatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>The state object that currently governs this payment.</summary>
+    public IPaymentState State => PaymentStateMachine.For(Status);
+
     /// <summary>
-    /// Moves the payment only when the lifecycle permits the transition.
+    /// Moves the payment only when the lifecycle permits the transition. The current state decides.
     /// </summary>
     public void ChangeStatus(PaymentStatus next, string? reason = null)
-    {
-        if (next == Status)
-            throw new InvalidOperationException("The payment is already in that state.");
+        => State.Change(this, next, reason);
 
-        PaymentStateMachine.EnsureCanTransition(Status, next);
+    /// <summary>Applies an already-approved transition. Only <see cref="PaymentState"/> calls this.</summary>
+    internal void ApplyStatus(PaymentStatus next, string? reason)
+    {
         Status = next;
 
         if (next is PaymentStatus.Rejected or PaymentStatus.Failed)

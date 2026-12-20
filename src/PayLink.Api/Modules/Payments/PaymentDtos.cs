@@ -28,3 +28,12 @@ public sealed record PaymentResponse(
 public sealed record PaymentProcessingResult(
     PaymentResponse Payment,
     bool IsReplay);
+
+/// <summary>US-20 / UC-15: how support searches payment history.</summary>
+public sealed record PaymentSearchQuery(
+    string? Reference = null,
+    Guid? UserId = null,
+    PaymentStatus? Status = null,
+    DateTime? From = null,
+    DateTime? To = null,
+    int Limit = 50);

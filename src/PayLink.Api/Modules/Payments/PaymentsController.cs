@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using PayLink.Api.Common;
 using PayLink.Api.Modules.Users;
 
 namespace PayLink.Api.Modules.Payments;
@@ -8,11 +9,16 @@ namespace PayLink.Api.Modules.Payments;
 public sealed class PaymentsController : ControllerBase
 {
     private readonly IPaymentService _payments;
+    private readonly IUserDirectory _users;
     private readonly IWebHostEnvironment _environment;
 
-    public PaymentsController(IPaymentService payments, IWebHostEnvironment environment)
+    public PaymentsController(
+        IPaymentService payments,
+        IUserDirectory users,
+        IWebHostEnvironment environment)
     {
         _payments = payments;
+        _users = users;
         _environment = environment;
     }
 
@@ -98,6 +104,69 @@ public sealed class PaymentsController : ControllerBase
         catch (PaymentNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>US-20 / UC-15: support searches payment history.</summary>
+    [HttpGet("search")]
+    [ProducesResponseType(typeof(IReadOnlyList<PaymentResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Search(
+        [FromQuery] string? reference,
+        [FromQuery] Guid? userId,
+        [FromQuery] PaymentStatus? status,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
+        [FromQuery] int limit,
+        CancellationToken ct)
+    {
+        var (_, rejection) = await OperatorGate.RequireRoleAsync(
+            Request,
+            _environment,
+            _users,
+            "support or an administrator",
+            ct,
+            UserRole.Support,
+            UserRole.Admin);
+        if (rejection is not null)
+            return rejection;
+
+        var query = new PaymentSearchQuery(
+            reference,
+            userId,
+            status,
+            from,
+            to,
+            limit <= 0 ? 50 : limit);
+
+        return Ok(await _payments.SearchAsync(query, ct));
+    }
+
+    [HttpPost("{id:guid}/refund")]
+    [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Refund(Guid id, CancellationToken ct)
+    {
+        if (!TryGetUserId(out var userId))
+            return Unauthorized();
+
+        try
+        {
+            return Ok(await _payments.RefundAsync(userId, id, ct));
+        }
+        catch (UserNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (PaymentNotFoundException ex)
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (PaymentNotRefundableException ex)
+        {
+            return Conflict(new { error = ex.Message });
         }
     }
 

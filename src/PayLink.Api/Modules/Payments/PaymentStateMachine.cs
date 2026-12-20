@@ -1,25 +1,32 @@
 namespace PayLink.Api.Modules.Payments;
 
+/// <summary>
+/// The payment lifecycle as a table of states. Every status has one <see cref="IPaymentState"/>
+/// object that owns its allowed transitions, so the rules live with the state and not in a switch.
+/// </summary>
 public static class PaymentStateMachine
 {
-    public static bool CanTransition(PaymentStatus current, PaymentStatus next)
-        => (current, next) switch
+    private static readonly IReadOnlyDictionary<PaymentStatus, IPaymentState> States =
+        new IPaymentState[]
         {
-            (PaymentStatus.Initiated, PaymentStatus.FundsHeld) => true,
-            (PaymentStatus.Initiated, PaymentStatus.Rejected) => true,
-            (PaymentStatus.FundsHeld, PaymentStatus.SentToBiller) => true,
-            (PaymentStatus.SentToBiller, PaymentStatus.Completed) => true,
-            (PaymentStatus.SentToBiller, PaymentStatus.Failed) => true,
-            (PaymentStatus.SentToBiller, PaymentStatus.Unknown) => true,
-            (PaymentStatus.Unknown, PaymentStatus.Completed) => true,
-            (PaymentStatus.Unknown, PaymentStatus.Failed) => true,
-            _ => false
-        };
+            new InitiatedState(),
+            new FundsHeldState(),
+            new SentToBillerState(),
+            new CompletedState(),
+            new FailedState(),
+            new UnknownState(),
+            new RejectedState(),
+            new RefundedState()
+        }.ToDictionary(state => state.Status);
+
+    public static IPaymentState For(PaymentStatus status)
+        => States.TryGetValue(status, out var state)
+            ? state
+            : throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown payment status.");
+
+    public static bool CanTransition(PaymentStatus current, PaymentStatus next)
+        => For(current).CanTransitionTo(next);
 
     public static void EnsureCanTransition(PaymentStatus current, PaymentStatus next)
-    {
-        if (!CanTransition(current, next))
-            throw new InvalidOperationException(
-                $"Payment cannot transition from {current} to {next}.");
-    }
+        => For(current).EnsureCanTransitionTo(next);
 }

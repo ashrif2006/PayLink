@@ -106,6 +106,49 @@ AUDIT_LOGS will be managed through a shared auditing infrastructure component wi
 - Sensitive configuration must not be committed to version control.
 - Monetary values must use the C# decimal type and appropriate SQL Server decimal precision.
 
+## Implementation Status (Phase 2)
+
+This section records what the code actually does, so the decision above can be checked against it.
+Every cross-module read that goes through an interface is listed first; the reads that still reach
+another module's table directly are listed after it as explicit exceptions.
+
+### Cross-module access through the owning module's interface
+
+| Caller | Needs | Uses |
+|---|---|---|
+| Payment Processing | hold, release, capture, refund, commission credit | `IWalletLedger` (Wallet) |
+| Payment Processing | customer and agent facts | `IUserDirectory` (Accounts) |
+| Payment Processing | biller service, limits, required fields | `IBillerCatalog` (Biller Catalog) |
+| Payment Processing | the fee of a payment | `IFeeCalculator` (Fees) |
+| Payment Processing | fraud decision | `IFraudChecker` (Fraud) |
+| Payment Processing | agent commission on a completed payment | `ICommissionService` (Fees) |
+| Fraud | how much the customer paid today, how many payments they started | `IPaymentHistory` (Payments) |
+| Fees | which biller owns a service (for promotions) | `IBillerCatalog.FindBillerIdOfServiceAsync` |
+| Wallet | does the user exist | `IUserDirectory` |
+| Support / Operations endpoints | search, disputes, reports | `IPaymentService`, `IDisputeService`, `IReconciliationService` |
+
+### Remaining exceptions, and why they stay
+
+1. **Fraud reads the `Users` row directly** (`FraudChecker`, `BlockedAccountCheck`, `VelocityCheck`).
+   The rules do not only read: a velocity rejection blocks the account, and an expired block is
+   lifted, in the same unit of work as the decision. Moving that behind `IUserDirectory` would mean
+   passing a mutable user model across the boundary. Until the Users module exposes a "block for N
+   minutes" operation that the caller composes, the fraud module keeps the tracked `User` entity.
+2. **Notifications reads `Payments`** (`PaymentCompletedEventHandler`, `PaymentFailedEventHandler`)
+   to learn the customer and the payment id for the message. The event itself carries the payment
+   id, but not the owner. The fix is to put the owner on the published payment event; that changes
+   the event contract, so it is deferred rather than half-done.
+3. **Audit reads `PaymentEvents` and `LedgerEntries`** (`AuditEventPollingService`). This is by
+   design: an auditor must see every module's financial records, and it only ever reads.
+4. **Reconciliation reads `Payments`, `PaymentEvents` and `LedgerEntries`**
+   (`ReconciliationService`). This is the cross-module consistency check itself; it has to compare
+   the modules' records with each other, so it is the one component allowed to read all of them. It
+   only reads and never writes another module's rows.
+5. **Foreign keys between modules** (`CommissionEntry.PaymentId`, `CommissionEntry.AgentId`,
+   `Notification.PaymentId`, `PaymentDispute.OpenedByUserId`) reference another module's table.
+   The decision above allows cross-module references by identifier and foreign key; no row of the
+   other module is modified through them.
+
 ## Transaction Management
 
 Critical financial operations must maintain transactional consistency.

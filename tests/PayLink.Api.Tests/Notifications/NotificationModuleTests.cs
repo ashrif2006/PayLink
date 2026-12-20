@@ -203,6 +203,55 @@ public sealed class NotificationModuleTests
         Assert.All(sender.NotificationIds, id => Assert.Equal(notification.Id, id));
     }
 
+    [Fact]
+    public async Task Publisher_reaches_the_notification_observer()
+    {
+        await using var db = CreateDbContext();
+        var (_, _, paymentEvent) = await SeedPaymentAsync(db, PaymentStatus.Completed);
+        var publisher = new PaymentEventPublisher(
+            new IPaymentObserver[]
+            {
+                new NotificationPaymentObserver(
+                    new PaymentCompletedEventHandler(db),
+                    new PaymentFailedEventHandler(db),
+                    new PaymentRefundedEventHandler(db))
+            },
+            NullLogger<PaymentEventPublisher>.Instance);
+
+        await publisher.PublishAsync(paymentEvent);
+
+        Assert.Equal(2, await db.Notifications.CountAsync());
+    }
+
+    [Fact]
+    public async Task One_failing_observer_does_not_stop_the_notification_observer()
+    {
+        await using var db = CreateDbContext();
+        var (_, _, paymentEvent) = await SeedPaymentAsync(db, PaymentStatus.Failed);
+        var publisher = new PaymentEventPublisher(
+            new IPaymentObserver[]
+            {
+                new ThrowingObserver(),
+                new NotificationPaymentObserver(
+                    new PaymentCompletedEventHandler(db),
+                    new PaymentFailedEventHandler(db),
+                    new PaymentRefundedEventHandler(db))
+            },
+            NullLogger<PaymentEventPublisher>.Instance);
+
+        await publisher.PublishAsync(paymentEvent);
+
+        var notifications = await db.Notifications.ToListAsync();
+        Assert.Equal(2, notifications.Count);
+        Assert.All(notifications, n => Assert.Contains("failed", n.Message));
+    }
+
+    private sealed class ThrowingObserver : IPaymentObserver
+    {
+        public Task OnPaymentChangedAsync(PaymentEvent paymentEvent, CancellationToken ct = default)
+            => throw new InvalidOperationException("Simulated observer failure.");
+    }
+
     private static AppDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

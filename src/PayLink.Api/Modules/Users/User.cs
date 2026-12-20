@@ -4,7 +4,9 @@ public enum UserRole
 {
     Customer = 1,
     Agent = 2,
-    Admin = 3
+    Admin = 3,
+    Support = 4,
+    Operations = 5
 }
 
 public enum VerificationLevel

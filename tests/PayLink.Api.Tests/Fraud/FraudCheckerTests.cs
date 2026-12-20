@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using PayLink.Api.Data;
 using PayLink.Api.Modules.Fraud;
+using PayLink.Api.Modules.Payments;
 using PayLink.Api.Modules.Users;
 using Xunit;
 
@@ -35,8 +36,8 @@ public class FraudCheckerTests
         IFraudCheckHandler[] handlers =
         {
             new BlockedAccountCheck(),
-            new DailyLimitCheck(db, config),
-            new VelocityCheck(db, config)
+            new DailyLimitCheck(new PaymentHistoryRepository(db), config),
+            new VelocityCheck(new PaymentHistoryRepository(db), config)
         };
 
         return new FraudChecker(db, handlers);

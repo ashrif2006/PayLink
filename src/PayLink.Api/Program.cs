@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using PayLink.Api.Common;
 using PayLink.Api.Data;
 using PayLink.Api.Modules.Billers;
 using PayLink.Api.Modules.Billers.Gateways;
@@ -28,6 +29,7 @@ builder.Services.AddScoped<IWalletLedger>(sp => sp.GetRequiredService<WalletServ
 
 // Biller Catalog and Biller Integration modules
 builder.Services.AddScoped<IBillerCatalog, BillerCatalogRepository>();
+builder.Services.AddScoped<IBillerAdministration, BillerAdministrationService>();
 
 // One HTTP client for every biller call. The 10 second timeout is US-13: when it fires, the call
 // throws and PaymentService marks the payment Unknown and keeps the funds held.
@@ -50,6 +52,7 @@ builder.Services.AddScoped<IFeeStrategy, TieredFeeStrategy>();
 builder.Services.AddScoped<IFeeStrategy, PromotionalFeeStrategy>();
 
 builder.Services.AddScoped<IFeeCalculator, FeeCalculator>();
+builder.Services.AddScoped<IFeeAdministration, FeeAdministrationService>();
 builder.Services.AddScoped<ICommissionService, CommissionService>();
 builder.Services.AddScoped<IFraudCheckHandler, BlockedAccountCheck>();
 builder.Services.AddScoped<IFraudCheckHandler, DailyLimitCheck>();
@@ -57,14 +60,25 @@ builder.Services.AddScoped<IFraudCheckHandler, VelocityCheck>();
 
 builder.Services.AddScoped<IFraudChecker, FraudChecker>();
 
+// One transaction boundary for a business operation (payment + wallet + commission commit together).
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+
 // Payment Processing module
 builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IDisputeService, DisputeService>();
+builder.Services.AddScoped<IPaymentHistory, PaymentHistoryRepository>();
+
+// Observer pattern: one publisher hands each committed payment event to every registered observer.
+// Notifications is the first observer; audit and any later consumer plug in the same way.
+builder.Services.AddScoped<IPaymentEventPublisher, PaymentEventPublisher>();
+builder.Services.AddScoped<IPaymentObserver, NotificationPaymentObserver>();
 
 // Notifications module: durable payment-transition observation and asynchronous delivery.
 builder.Services.AddSingleton<INotificationSender, SimulatedSmsNotificationSender>();
 builder.Services.AddSingleton<INotificationSender, SimulatedPushNotificationSender>();
 builder.Services.AddScoped<PaymentCompletedEventHandler>();
 builder.Services.AddScoped<PaymentFailedEventHandler>();
+builder.Services.AddScoped<PaymentRefundedEventHandler>();
 builder.Services.AddScoped<PaymentEventPollingService>();
 builder.Services.AddScoped<NotificationDeliveryService>();
 builder.Services.AddHostedService<PaymentEventObserver>();
@@ -76,6 +90,7 @@ builder.Services.AddScoped<IAuditLogWriter>(sp => sp.GetRequiredService<AuditLog
 builder.Services.AddScoped<AuditEventPollingService>();
 builder.Services.AddHostedService<AuditEventObserver>();
 builder.Services.AddScoped<ReconciliationService>();
+builder.Services.AddScoped<IReconciliationService>(sp => sp.GetRequiredService<ReconciliationService>());
 builder.Services.AddHostedService<DailyReconciliationWorker>();
 
 // Configure Entity Framework Core with SQL Server

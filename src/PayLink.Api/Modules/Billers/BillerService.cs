@@ -15,6 +15,22 @@ public class BillerService
 
     private BillerService() { } // EF Core
 
+    /// <summary>US-06: an administrator edits a service's name, input fields and amount limits.</summary>
+    public void Update(string name, string requiredFields, decimal minAmount, decimal maxAmount)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Service name is required.", nameof(name));
+        if (minAmount < 0)
+            throw new ArgumentException("Minimum amount cannot be negative.", nameof(minAmount));
+        if (maxAmount < minAmount)
+            throw new ArgumentException("Maximum amount must be at least the minimum amount.", nameof(maxAmount));
+
+        Name = name.Trim();
+        RequiredFields = string.IsNullOrWhiteSpace(requiredFields) ? "[]" : requiredFields;
+        MinAmount = minAmount;
+        MaxAmount = maxAmount;
+    }
+
     public BillerService(Guid billerId, string name, string requiredFields = "[]",
                          decimal minAmount = 5m, decimal maxAmount = 10000m)
     {

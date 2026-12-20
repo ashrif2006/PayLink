@@ -84,7 +84,7 @@ public class BillersControllerTests
             new NetCoGateway(http, BillerBaseUrl)
         });
 
-        var fees = new FeeCalculator(db, new IFeeStrategy[]
+        var fees = new FeeCalculator(db, new BillerCatalogRepository(db), new IFeeStrategy[]
         {
             new FixedFeeStrategy(),
             new PercentageFeeStrategy(),

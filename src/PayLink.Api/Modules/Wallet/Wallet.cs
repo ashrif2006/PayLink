@@ -69,6 +69,10 @@ public class Wallet
         return Add(LedgerEntryType.Release, amount, reference, paymentId);
     }
 
+    /// <summary>Returns a captured amount to the customer (a genuine refund, not a release).</summary>
+    public LedgerEntry Refund(decimal amount, string? reference = null, Guid? paymentId = null)
+        => Add(LedgerEntryType.Refund, amount, reference, paymentId);
+
     public LedgerEntry Capture(decimal amount, string? reference = null, Guid? paymentId = null)
     {
         if (Held() < amount)

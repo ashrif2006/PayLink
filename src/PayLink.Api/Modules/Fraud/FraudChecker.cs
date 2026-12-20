@@ -3,17 +3,21 @@ using PayLink.Api.Data;
 
 namespace PayLink.Api.Modules.Fraud;
 
+/// <summary>
+/// Entry point of the fraud module: loads the user, runs the chain of rules once, and saves any
+/// account change a rule made (an expired block lifted, a velocity block applied).
+/// </summary>
 public class FraudChecker : IFraudChecker
 {
     private readonly AppDbContext _db;
-    private readonly IEnumerable<IFraudCheckHandler> _handlers;
+    private readonly IFraudCheckHandler? _chain;
 
     public FraudChecker(
         AppDbContext db,
         IEnumerable<IFraudCheckHandler> handlers)
     {
         _db = db;
-        _handlers = handlers;
+        _chain = FraudChain.Build(handlers);
     }
 
     public async Task<FraudResult> CheckAsync(
@@ -27,19 +31,12 @@ public class FraudChecker : IFraudChecker
         if (user == null)
             return new FraudResult(false, "User not found.");
 
-        foreach (var handler in _handlers)
-        {
-            var result = await handler.CheckAsync(user, amount, ct);
-
-            if (!result.IsAllowed)
-            {
-                await _db.SaveChangesAsync(ct);
-                return result;
-            }
-        }
+        var result = _chain is null
+            ? new FraudResult(true)
+            : await _chain.HandleAsync(new FraudContext(user, amount), ct);
 
         await _db.SaveChangesAsync(ct);
 
-        return new FraudResult(true);
+        return result;
     }
 }

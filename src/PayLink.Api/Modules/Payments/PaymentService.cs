@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using PayLink.Api.Common;
 using PayLink.Api.Data;
 using PayLink.Api.Modules.Billers;
 using PayLink.Api.Modules.Fees;
@@ -29,6 +30,8 @@ public sealed class PaymentService : IPaymentService
     private readonly IBillerGatewayFactory _gatewayFactory;
     private readonly IFeeCalculator _fees;
     private readonly IFraudChecker _fraud;
+    private readonly ICommissionService _commissions;
+    private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<PaymentService> _logger;
 
     public PaymentService(
@@ -39,6 +42,8 @@ public sealed class PaymentService : IPaymentService
         IBillerGatewayFactory gatewayFactory,
         IFeeCalculator fees,
         IFraudChecker fraud,
+        ICommissionService commissions,
+        IUnitOfWork unitOfWork,
         ILogger<PaymentService> logger)
     {
         _db = db;
@@ -48,6 +53,8 @@ public sealed class PaymentService : IPaymentService
         _gatewayFactory = gatewayFactory;
         _fees = fees;
         _fraud = fraud;
+        _commissions = commissions;
+        _unitOfWork = unitOfWork;
         _logger = logger;
     }
 
@@ -124,7 +131,7 @@ public sealed class PaymentService : IPaymentService
 
         try
         {
-            await ExecuteInTransactionAsync(async () =>
+            await _unitOfWork.ExecuteInTransactionAsync(async transaction =>
             {
                 _db.Payments.Add(payment);
                 _db.PaymentEvents.Add(new PaymentEvent(
@@ -270,6 +277,109 @@ public sealed class PaymentService : IPaymentService
         return await ToResponseAsync(payment, ct);
     }
 
+    public async Task<IReadOnlyList<PaymentResponse>> SearchAsync(
+        PaymentSearchQuery query,
+        CancellationToken ct = default)
+    {
+        query ??= new PaymentSearchQuery();
+
+        var payments = _db.Payments.AsNoTracking();
+
+        if (query.UserId is Guid userId)
+            payments = payments.Where(p => p.InitiatedByUserId == userId);
+        if (query.Status is PaymentStatus status)
+            payments = payments.Where(p => p.Status == status);
+        if (query.From is DateTime from)
+            payments = payments.Where(p => p.CreatedAt >= from);
+        if (query.To is DateTime to)
+            payments = payments.Where(p => p.CreatedAt <= to);
+        if (!string.IsNullOrWhiteSpace(query.Reference))
+        {
+            var reference = query.Reference.Trim();
+
+            // A payment reference is either our payment id or the reference the biller gave us.
+            payments = Guid.TryParse(reference, out var paymentId)
+                ? payments.Where(p => p.Id == paymentId)
+                : payments.Where(p => p.BillerReference != null && p.BillerReference.Contains(reference));
+        }
+
+        var matched = await payments
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(Math.Clamp(query.Limit, 1, 200))
+            .ToListAsync(ct);
+
+        if (matched.Count == 0)
+            return Array.Empty<PaymentResponse>();
+
+        var paymentIds = matched.Select(p => p.Id).ToList();
+        var events = await _db.PaymentEvents
+            .AsNoTracking()
+            .Where(e => paymentIds.Contains(e.PaymentId))
+            .OrderBy(e => e.CreatedAt)
+            .ThenBy(e => e.FromStatus)
+            .ToListAsync(ct);
+        var eventsByPayment = events
+            .GroupBy(e => e.PaymentId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<PaymentEventResponse>)group
+                    .Select(e => new PaymentEventResponse(
+                        e.FromStatus,
+                        e.ToStatus,
+                        e.Reason,
+                        e.CreatedAt))
+                    .ToList());
+
+        return matched
+            .Select(payment => ToResponse(
+                payment,
+                eventsByPayment.TryGetValue(payment.Id, out var history)
+                    ? history
+                    : Array.Empty<PaymentEventResponse>()))
+            .ToList();
+    }
+
+    public async Task<PaymentResponse> RefundAsync(
+        Guid userId,
+        Guid paymentId,
+        CancellationToken ct = default)
+    {
+        if (await _users.GetAsync(userId, ct) is null)
+            throw new UserNotFoundException(userId);
+
+        await _unitOfWork.ExecuteInTransactionAsync(async transaction =>
+        {
+            var payment = await _db.Payments.SingleOrDefaultAsync(
+                p => p.Id == paymentId && p.InitiatedByUserId == userId,
+                ct);
+
+            if (payment is null)
+                throw new PaymentNotFoundException(paymentId);
+
+            if (payment.Status != PaymentStatus.Completed)
+                throw new PaymentNotRefundableException(paymentId, payment.Status);
+
+            // The capture debited Amount + Fee, so a genuine refund returns exactly that total.
+            await _wallet.RefundAsync(
+                userId,
+                payment.TotalAmount,
+                payment.Id,
+                "refund",
+                ct);
+
+            var previousStatus = payment.Status;
+            payment.ChangeStatus(PaymentStatus.Refunded, "Refunded to the customer.");
+            _db.PaymentEvents.Add(new PaymentEvent(
+                paymentId,
+                previousStatus,
+                PaymentStatus.Refunded,
+                "Refunded to the customer."));
+            await _db.SaveChangesAsync(ct);
+        }, ct);
+
+        return await GetAsync(userId, paymentId, ct);
+    }
+
     private static string ValidateRequest(Guid userId, string idempotencyKey, PaymentRequest request)
     {
         if (userId == Guid.Empty)
@@ -337,8 +447,8 @@ public sealed class PaymentService : IPaymentService
         string? reason,
         CancellationToken ct)
     {
-        await ExecuteInTransactionAsync(
-            () => TransitionWithinTransactionAsync(paymentId, next, reason, ct),
+        await _unitOfWork.ExecuteInTransactionAsync(
+            _ => TransitionWithinTransactionAsync(paymentId, next, reason, ct),
             ct);
     }
 
@@ -362,7 +472,7 @@ public sealed class PaymentService : IPaymentService
         string? billerReference,
         CancellationToken ct)
     {
-        await ExecuteInTransactionAsync(async () =>
+        await _unitOfWork.ExecuteInTransactionAsync(async transaction =>
         {
             await _wallet.CaptureAsync(
                 userId,
@@ -380,6 +490,10 @@ public sealed class PaymentService : IPaymentService
                 previousStatus,
                 PaymentStatus.Completed));
             await _db.SaveChangesAsync(ct);
+
+            // US-17 / UC-11: the agent that made the payment earns its share of the fee, credited in
+            // this same transaction so a settlement and its commission commit or roll back together.
+            await _commissions.CreditAsync(payment, transaction, ct);
         }, ct);
     }
 
@@ -391,7 +505,7 @@ public sealed class PaymentService : IPaymentService
         string? billerReference,
         CancellationToken ct)
     {
-        await ExecuteInTransactionAsync(async () =>
+        await _unitOfWork.ExecuteInTransactionAsync(async transaction =>
         {
             await _wallet.ReleaseAsync(
                 userId,
@@ -465,7 +579,13 @@ public sealed class PaymentService : IPaymentService
                 e.CreatedAt))
             .ToListAsync(ct);
 
-        return new PaymentResponse(
+        return ToResponse(payment, events);
+    }
+
+    private static PaymentResponse ToResponse(
+        Payment payment,
+        IReadOnlyList<PaymentEventResponse> events)
+        => new(
             payment.Id,
             payment.BillerServiceId,
             payment.Amount,
@@ -477,35 +597,9 @@ public sealed class PaymentService : IPaymentService
             payment.RejectReason,
             payment.CreatedAt,
             events);
-    }
 
     private static string LimitReason(string reason)
         => reason.Length <= MaxReasonLength
             ? reason
             : reason[..MaxReasonLength];
-
-    private async Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct)
-    {
-        IDbContextTransaction? transaction = null;
-        if (_db.Database.IsRelational())
-            transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-
-        try
-        {
-            await operation();
-            if (transaction is not null)
-                await transaction.CommitAsync(ct);
-        }
-        catch
-        {
-            if (transaction is not null)
-                await transaction.RollbackAsync(CancellationToken.None);
-            throw;
-        }
-        finally
-        {
-            if (transaction is not null)
-                await transaction.DisposeAsync();
-        }
-    }
 }

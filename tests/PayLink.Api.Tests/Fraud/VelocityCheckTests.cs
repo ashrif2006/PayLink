@@ -31,7 +31,7 @@ public class VelocityCheckTests
                 })
             .Build();
 
-        return new VelocityCheck(db, config);
+        return new VelocityCheck(new PaymentHistoryRepository(db), config);
     }
 
     [Theory]
