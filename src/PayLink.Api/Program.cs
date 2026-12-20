@@ -36,8 +36,13 @@ builder.Services.AddScoped<IBillerAdministration, BillerAdministrationService>()
 builder.Services.AddHttpClient("biller", client => client.Timeout = TimeSpan.FromSeconds(10));
 
 // Each gateway is an adapter for one biller protocol. It gets its own base URL from configuration.
-builder.Services.AddSingleton<IBillerGateway>(sp => new ElectroCoGateway(
-    BillerClient(sp), BillerBaseUrl(sp, BillerCodes.ElectroCo)));
+// Change request (brief 2.4): Billers:ElectroCoVersion = v1 (default) or v2 selects the ElectroCo
+// adapter. Only Modules/Billers knows which one is running.
+builder.Services.AddSingleton<IBillerGateway>(sp => ElectroCoGatewaySelector.Create(
+    Configuration(sp)["Billers:ElectroCoVersion"],
+    BillerClient(sp),
+    BillerBaseUrl(sp, BillerCodes.ElectroCo),
+    Configuration(sp)["Billers:ElectroCoSigningKey"]));
 builder.Services.AddSingleton<IBillerGateway>(sp => new AquaCoGateway(
     BillerClient(sp), BillerBaseUrl(sp, BillerCodes.AquaCo)));
 builder.Services.AddSingleton<IBillerGateway>(sp => new TopUpNetGateway(
@@ -120,6 +125,9 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+static IConfiguration Configuration(IServiceProvider services)
+    => services.GetRequiredService<IConfiguration>();
 
 // The shared HTTP client the biller gateways use (handler pooling and the timeout live on it).
 static HttpClient BillerClient(IServiceProvider services)
